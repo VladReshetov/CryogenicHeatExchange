@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.Al_Heat_Capacitor_1100_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.Al_Heat_Capacitor_1100_Test — Test Report</h1>
+  <p>Generated: 2026-12-03T16:33:47</p>
+  <p>Status: <span class='status-pass'>PASS</span></p>
+
+  <h2>Mathematical Model</h2>
+  <p>\[ m\, C_p(T)\, \dot{T} = \frac{T_{hot} - T}{R} \]</p>
+
+  <h2>Test Scenario</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>mass (kg)</td><td style='text-align:right'>1</td></tr>
+<tr><td>T0 (K)</td><td style='text-align:right'>70</td></tr>
+<tr><td>T_hot (K)</td><td style='text-align:right'>300</td></tr>
+<tr><td>R (K/W)</td><td style='text-align:right'>1</td></tr>
+<tr><td>t_stop (s)</td><td style='text-align:right'>1000</td></tr>
+<tr><td>dt (s)</td><td style='text-align:right'>0.1</td></tr>
+<tr><td>abs_tol_T</td><td style='text-align:right'>0.2</td></tr>
+<tr><td>abs_tol_cp</td><td style='text-align:right'>1e-06</td></tr>
+<tr><td>abs_tol_E</td><td style='text-align:right'>2</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Comparison (Python reference vs OpenModelica)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Python</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>T_final (K)</td><td style='text-align:right'>241.646381905</td><td style='text-align:right'>241.646729209</td><td style='text-align:right'>0.000347303761629</td><td style='text-align:right'>1.43723758548e-06</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Cp(T_final) (J/kg/K)</td><td style='text-align:right'>866.705435333</td><td style='text-align:right'>866.705435333</td><td style='text-align:right'>9.09494701773e-13</td><td style='text-align:right'>1.04937002203e-15</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q_integrated_final (J)</td><td style='text-align:right'>115960.004283</td><td style='text-align:right'>115959.796123</td><td style='text-align:right'>-0.208160165566</td><td style='text-align:right'>-1.79510312072e-06</td><td style='text-align:center'>OK</td></tr>
+<tr><td>delta_E_state_final (J)</td><td style='text-align:right'>115960.002894</td><td style='text-align:right'>115959.796123</td><td style='text-align:right'>-0.206771380268</td><td style='text-align:right'>-1.78312672566e-06</td><td style='text-align:center'>OK</td></tr>
+<tr><td>energy_balance_error (J)</td><td style='text-align:right'>0</td><td style='text-align:right'>-1.01863406599e-10</td><td style='text-align:right'>-1.01863406599e-10</td><td style='text-align:right'>-1</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Cp_probe_1 at 9 K (J/kg/K)</td><td style='text-align:right'>1.48712758005</td><td style='text-align:right'>1.48712758005</td><td style='text-align:right'>3.77475828373e-15</td><td style='text-align:right'>2.53828812966e-15</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Cp_probe_2 at 10 K (J/kg/K)</td><td style='text-align:right'>1.48712758005</td><td style='text-align:right'>1.48712758005</td><td style='text-align:right'>3.77475828373e-15</td><td style='text-align:right'>2.53828812966e-15</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Cp_probe_3 at 25.999 K (J/kg/K)</td><td style='text-align:right'>20.063724398</td><td style='text-align:right'>20.063724398</td><td style='text-align:right'>-7.1054273576e-15</td><td style='text-align:right'>-3.54142990437e-16</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Cp_probe_4 at 26 K (J/kg/K)</td><td style='text-align:right'>20.0663629073</td><td style='text-align:right'>20.0663629073</td><td style='text-align:right'>-3.19744231092e-14</td><td style='text-align:right'>-1.59343391012e-15</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Cp_probe_5 at 107.999 K (J/kg/K)</td><td style='text-align:right'>543.574440184</td><td style='text-align:right'>543.574440184</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Cp_probe_6 at 108 K (J/kg/K)</td><td style='text-align:right'>543.580105698</td><td style='text-align:right'>543.580105698</td><td style='text-align:right'>2.27373675443e-13</td><td style='text-align:right'>4.18289177731e-16</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Cp_probe_7 at 299.999 K (J/kg/K)</td><td style='text-align:right'>905.48420106</td><td style='text-align:right'>905.48420106</td><td style='text-align:right'>-4.54747350886e-13</td><td style='text-align:right'>-5.02214561396e-16</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Cp_probe_8 at 300 K (J/kg/K)</td><td style='text-align:right'>905.48461376</td><td style='text-align:right'>905.48461376</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Cp_probe_9 at 400 K (J/kg/K)</td><td style='text-align:right'>953.636874408</td><td style='text-align:right'>953.636874408</td><td style='text-align:right'>1.13686837722e-13</td><td style='text-align:right'>1.19213969984e-16</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Cp_probe_10 at 450 K (J/kg/K)</td><td style='text-align:right'>953.636874408</td><td style='text-align:right'>953.636874408</td><td style='text-align:right'>1.13686837722e-13</td><td style='text-align:right'>1.19213969984e-16</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>... [TRUNCATED]
+
+4/CryogenicHeatExchange/Al_Heat_Capacitor_1100.mo:50:3-54:28:writable]
+|                 | |       | The following assertion has been violated during initialization at time 0.000000
+|                 | |       | ((noEvent(probeSources[1].T >= 10.0) and noEvent(probeSources[1].T <= 400.0))) --> \"Temperature T (9 K) is outside the valid range [10 K, 400 K] for the Aluminum 1100 specific heat capacity correlation. Results may be invalid outside this range.\"
+LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+    timeFrontend = 0.0866814,
+    timeBackend = 0.1608488,
+    timeSimCode = 0.0244147,
+    timeTemplates = 0.0261289,
+    timeCompile = 2.7730916,
+    timeSimulation = 1.0719285,
+    timeTotal = 4.143627
+end SimulationResult;
+"Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts.
+Warning: It was not possible to determine if the initialization problem is consistent, because of not evaluable parameters/start values during compile time: cpProbes[1].T = cpProbes[1].initial_temperature (probeSources[1].T = cpProbes[1].initial_temperature)
+Warning: It was not possible to determine if the initialization problem is consistent, because of not evaluable parameters/start values during compile time: cpProbes[2].T = cpProbes[2].initial_temperature (probeSources[2].T = cpProbes[2].initial_temperature)
+Warning: It was not possible to determine if the initialization problem is consistent, because of not evaluable parameters/start values during compile time: cpProbes[3].T = cpProbes[3].initial_temperature (probeSources[3].T = cpProbes[3].initial_temperature)
+Warning: It was not possible to determine if the initialization problem is consistent, because of not evaluable parameters/start values during compile time: cpProbes[4].T = cpProbes[4].initial_temperature (probeSources[4].T = cpProbes[4].initial_temperature)
+Warning: It was not possible to determine if the initialization problem is consistent, because of not evaluable parameters/start values during compile time: cpProbes[5].T = cpProbes[5].initial_temperature (probeSources[5].T = cpProbes[5].initial_temperature)
+Warning: It was not possible to determine if the initialization problem is consistent, because of not evaluable parameters/start values during compile time: cpProbes[6].T = cpProbes[6].initial_temperature (probeSources[6].T = cpProbes[6].initial_temperature)
+Warning: It was not possible to determine if the initialization problem is consistent, because of not evaluable parameters/start values during compile time: cpProbes[7].T = cpProbes[7].initial_temperature (probeSources[7].T = cpProbes[7].initial_temperature)
+Warning: It was not possible to determine if the initialization problem is consistent, because of not evaluable parameters/start values during compile time: cpProbes[8].T = cpProbes[8].initial_temperature (probeSources[8].T = cpProbes[8].initial_temperature)
+Warning: It was not possible to determine if the initialization problem is consistent, because of not evaluable parameters/start values during compile time: cpProbes[9].T = cpProbes[9].initial_temperature (probeSources[9].T = cpProbes[9].initial_temperature)
+Warning: It was not possible to determine if the initialization problem is consistent, because of not evaluable parameters/start values during compile time: cpProbes[10].T = cpProbes[10].initial_temperature (probeSources[10].T = cpProbes[10].initial_temperature)
+Warning: The initial conditions are over specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+"</pre>
+
+</body>
+</html>

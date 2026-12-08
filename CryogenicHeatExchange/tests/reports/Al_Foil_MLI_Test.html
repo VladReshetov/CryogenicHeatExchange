@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.Al_Foil_MLI_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    // NOTE: In JavaScript string literals, a single backslash starts an escape.
+    // MathJax expects the *literal* delimiters "\(" and "\)", so we must
+    // emit "\\(" and "\\)" here.
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.Al_Foil_MLI_Test — Test Report</h1>
+  <p>Generated: 2026-04-23T13:52:28</p>
+  <p>Status: <span class='status-pass'>PASS</span></p>
+
+  <h2>Test Description</h2>
+  <p>Multi-layer insulation represented as a stack of radiating foil sheets between a warm boundary and a cold boundary. Each gap is treated with a parallel-plate gray-surface radiation approximation, so the test isolates the radiative shielding effect of adding layers while holding the geometry and emissivity assumptions fixed. The report verifies that the total heat leak follows the expected dependence on effective radiative conductance and layer count.</p>
+
+  <h2>Mathematical Model</h2>
+  <p>\[Q = \frac{Gr\,\sigma}{n-1}\left(T_{hot}^4 - T_{cold}^4\right)\]</p>
+
+  <h2>Reference</h2>
+  <p>The reference is computed analytically from the parallel-plate gray-radiation model used for the foil stack, including the layer-count dependence of the effective radiative conductance.</p>
+<details>
+<summary>Python reference calculation code</summary>
+<p><em>Source: tools\component_tests\test_Al_Foil_MLI.py</em></p>
+<pre><code>"""Component-level test for CryogenicHeatExchange.Al_Foil_MLI."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+_THIS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(_THIS_DIR))
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    sys.path.insert(0, str(_SRC_DIR))
+
+from component_test_utils import compare, write_html_report  # noqa: E402
+from modelica_reviewer import config, omc  # noqa: E402
+from modelica_reviewer.cleanup import clean_openmodelica_artifacts  # noqa: E402
+from modelica_reviewer.result_csv import parse_final_values  # noqa: E402
+
+
+def main() -&gt; int:
+    test_model = "CryogenicHeatExchange.tests.Al_Foil_MLI_Test"
+
+    # Must match defaults in Al_Foil_MLI_Test.mo
+    n = 6
+    SurfaceArea = 0.1
+    Emission = 0.07
+    T_hot = 300.0
+    T_cold = 100.0
+
+    omc_output, csv_path = omc.simulate_modelica_model_by_name_csv(
+        test_model,
+        file_name_prefix="Al_Foil_MLI_Test",
+    )
+
+    vals = parse_final_values(csv_path, ["sigma_sim", "Gr_sim", "Q_sim"]).values
+
+    sigma = vals["sigma_sim"]
+    Gr = vals["Gr_sim"]
+
+    # For identical radiation links in series:
+    #   Q = (Gr*sigma/(n-1)) * (T_hot^4 - T_cold^4)
+    Q_ref = (Gr * sigma / (n - 1)) * (T_hot**4 - T_cold**4)
+
+    # Radiation chain with lumped thermal masses can take time to fully settle; tolerate small
+    # residual transient mismatch.
+    abs_tol = 1e-8
+    rel_tol = 1e-2
+    comparisons = (
+        compare("Gr (m^2)", SurfaceArea * Emission / (2 - Emission), Gr, abs_tol=1e-12, rel_tol=1e-12),
+        compare("Q (W)", Q_ref, vals["Q_sim"], abs_tol=abs_tol, rel_tol=rel_tol),
+    )
+
+    report_path = os.path.join(
+        config.MODELICA_DIR,
+        "tests",
+        "reports",
+        "Al_Foil_MLI_Test.html",
+    )
+
+    write_html_report(
+        report_path,
+        model_name=test_model,
+        params={
+            "n": n,
+            "SurfaceArea (m^2)": SurfaceArea,
+            "Emission": Emission,
+            "T_hot (K)": T_hot,
+            "T_cold (K)": T_cold,
+            "sigma (W/m^2/K^4)": sigma,
+            "Gr (m^2)": Gr,
+            "Q_ref (W)": Q_ref,
+            "abs_tol": abs_tol,
+            "rel_tol": rel_tol,
+        },
+        comparisons=comparisons,
+        omc_output=omc_output,
+        mathjax_blocks=[r"Q = \frac{Gr\,\sigma}{n-1}\left(T_{hot}^4 - T_{cold}^4\right)"],
+    )
+
+    clean_openmodelica_artifacts(config.MODELICA_DIR, recursive=True, dry_run=False)
+
+    all_passed = all(c.passed for c in comparisons)
+    print(f"Report written: {report_path}")
+    for c in comparisons:
+        print(
+            f"{c.name}: analytic={c.analytic:.12g} sim={c.simulation:.12g} "
+            f"abs_err={c.abs_err:.3g} rel_err={c.rel_err:.3g} -&gt; {'OK' if c.passed else 'FAIL'}"
+        )
+    return 0 if all_passed else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())</code></pre>
+</details>
+
+  <h2>Input Test Parameters</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>n</td><td style='text-align:right'>6</td></tr>
+<tr><td>SurfaceArea (m^2)</td><td style='text-align:right'>0.1</td></tr>
+<tr><td>Emission</td><td style='text-align:right'>0.07</td></tr>
+<tr><td>T_hot (K)</td><td style='text-align:right'>300</td></tr>
+<tr><td>T_cold (K)</td><td style='text-align:right'>100</td></tr>
+<tr><td>sigma (W/m^2/K^4)</td><td style='text-align:right'>5.67037441918e-08</td></tr>
+<tr><td>Gr (m^2)</td><td style='text-align:right'>0.00362694300518</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Results Comparison (Python reference vs OpenModelica)</h2>
+  
+  <p><strong>Comparison tolerances:</strong> abs_tol = 1e-08, rel_tol = 0.01</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Reference</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Gr (m^2)</td><td style='text-align:right'>0.00362694300518</td><td style='text-align:right'>0.00362694300518</td><td style='text-align:right'>4.33680868994e-19</td><td style='text-align:right'>1.19572011023e-16</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q (W)</td><td style='text-align:right'>0.329057997383</td><td style='text-align:right'>0.330420748761</td><td style='text-align:right'>0.00136275137822</td><td style='text-align:right'>0.00412429117521</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>true
+"d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange"
+true
+record SimulationResult
+    resultFile = "d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Al_Foil_MLI_Test_res.csv",
+    simulationOptions = "startTime = 0.0, stopTime = 50.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'dassl', fileNamePrefix = 'Al_Foil_MLI_Test', options = '', outputFormat = 'csv', variableFilter = '.*', cflags = '', simflags = ''",
+    messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_ASSERT        | info    | [d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Al_Heat_Capacitor_1100.mo:56:3-60:28:writable]
+|                 | |       | The following assertion has been violated at time 1.000000
+|                 | |       | ((noEvent(mli.FoilSheet[1].T >= mli.FoilSheet[1].T_min_valid) and noEvent(mli.FoilSheet[1].T <= mli.FoilSheet[1].T_max_valid))) --> \"Temperature T (300 K) is outside the valid range [50 K, 300 K] for the Aluminum 1100 specific heat capacity correlation. Results may be invalid outside this range.\"
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+    timeFrontend = 0.1079398,
+    timeBackend = 0.0906769,
+    timeSimCode = 0.0145,
+    timeTemplates = 0.0200283,
+    timeCompile = 5.4300268,
+    timeSimulation = 1.7315858,
+    timeTotal = 7.3951255
+end SimulationResult;
+"Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts.
+Warning: It was not possible to determine if the initialization problem is consistent, because of not evaluable parameters/start values during compile time: mli.FoilSheet[1].T = mli.FoilSheet[1].initial_temperature (hot_T.offset + (if time < hot_T.startTime then 0.0 else if time < hot_T.startTime + hot_T.duration then (time - hot_T.startTime) * hot_T.height / hot_T.duration else hot_T.height) = mli.FoilSheet[1].initial_temperature)
+Warning: It was not possible to determine if the initialization problem is consistent, because of not evaluable parameters/start values during compile time: mli.FoilSheet[6].T = mli.FoilSheet[6].initial_temperature (cold_T.offset + (if time < cold_T.startTime then 0.0 else if time < cold_T.startTime + cold_T.duration then (time - cold_T.startTime) * cold_T.height / cold_T.duration else cold_T.height) = mli.FoilSheet[6].initial_temperature)
+Warning: The initial conditions are over specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+"</pre>
+</body>
+</html>

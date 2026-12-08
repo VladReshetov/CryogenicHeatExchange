@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.Cryomech_AL600_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    // NOTE: In JavaScript string literals, a single backslash starts an escape.
+    // MathJax expects the *literal* delimiters "\(" and "\)", so we must
+    // emit "\\(" and "\\)" here.
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.Cryomech_AL600_Test — Test Report</h1>
+  <p>Generated: 2026-04-23T13:53:40</p>
+  <p>Status: <span class='status-unverified'>UNVERIFIED</span></p>
+
+  <h2>Test Description</h2>
+  <p>A fixed-temperature thermal bath is connected to the Cryomech AL600 cold-head port, and the cryocooler enable input is stepped ON after initialization. The physical intent is to probe the cooler as a temperature-dependent heat sink at a prescribed operating point, so the only quantity under test is the fitted cooling power delivered at the chosen cold-head temperature. The report compares the Modelica port heat flow to an independent Python evaluation of the same fitted performance curve.</p>
+
+  <h2>Mathematical Model</h2>
+
+  <h2>Reference</h2>
+  <p>The reference is a direct Python evaluation of the Cryomech AL600 fitted cooling-power curve at the prescribed cold-head temperature.</p>
+<details>
+<summary>Python reference calculation code</summary>
+<p><em>Source: tools\component_tests\test_CRYOMECH_AL600.py</em></p>
+<pre><code>"""Component-level test for CryogenicHeatExchange.Cryomech_AL600."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    sys.path.insert(0, str(_SRC_DIR))
+
+from modelica_reviewer import config, omc  # noqa: E402
+from modelica_reviewer.cleanup import clean_openmodelica_artifacts  # noqa: E402
+from modelica_reviewer.result_csv import parse_final_values  # noqa: E402
+from component_test_utils import compare, write_html_report  # noqa: E402
+
+
+def q_cryomech_al600(T: float) -&gt; float:
+    """Must match Cryomech_AL600.mo defaults."""
+
+    T_switch = 80.0
+
+    # Below T_switch: cubic
+    a3 = 0.004683467982
+    a2 = -0.879792299784
+    a1 = 62.262880046034
+    a0 = -1147.25638781154
+
+    # At/above T_switch: linear
+    b1 = 9.0
+    b0 = -120.0
+
+    if T &gt;= T_switch:
+        return b1 * T + b0
+    return a3 * T**3 + a2 * T**2 + a1 * T + a0
+
+
+def main() -&gt; int:
+    test_model = "CryogenicHeatExchange.tests.Cryomech_AL600_Test"
+    T_test = 200.0
+
+    omc_output, csv_path = omc.simulate_modelica_model_by_name_csv(
+        test_model,
+        file_name_prefix="Cryomech_AL600_Test",
+    )
+
+    vals = parse_final_values(csv_path, ["Q_sim"]).values
+    Q_ref = q_cryomech_al600(T_test)
+
+    abs_tol = 1e-8
+    rel_tol = 1e-8
+    comparisons = (
+        compare("Q (W)", Q_ref, vals["Q_sim"], abs_tol=abs_tol, rel_tol=rel_tol),
+    )
+
+    report_path = os.path.join(config.MODELICA_DIR, "tests", "reports", "Cryomech_AL600_Test.html")
+    write_html_report(
+        report_path,
+        model_name=test_model,
+        params={
+            "T_test (K)": T_test,
+            "Q_ref (W)": Q_ref,
+            "abs_tol": abs_tol,
+            "rel_tol": rel_tol,
+        },
+        comparisons=comparisons,
+        omc_output=omc_output,
+    )
+
+    clean_openmodelica_artifacts(config.MODELICA_DIR, recursive=True, dry_run=False)
+
+    all_passed = all(c.passed for c in comparisons)
+    print(f"Report written: {report_path}")
+    for c in comparisons:
+        print(
+            f"{c.name}: analytic={c.analytic:.12g} sim={c.simulation:.12g} "
+            f"abs_err={c.abs_err:.3g} rel_err={c.rel_err:.3g} -&gt; {'OK' if c.passed else 'FAIL'}"
+        )
+    return 0 if all_passed else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())</code></pre>
+</details>
+
+  <h2>Input Test Parameters</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>T_test (K)</td><td style='text-align:right'>200</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Results Comparison (Python reference vs OpenModelica)</h2>
+  
+  <p><strong>Comparison tolerances:</strong> abs_tol = 1e-08, rel_tol = 1e-08</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Reference</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Q (W)</td><td style='text-align:right'>1680</td><td style='text-align:right'>1680</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>true
+"d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange"
+true
+record SimulationResult
+    resultFile = "",
+    simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-8, method = 'dassl', fileNamePrefix = 'Cryomech_AL600_Test', options = '', outputFormat = 'csv', variableFilter = '.*', cflags = '', simflags = ''",
+    messages = "Simulation execution failed for model: CryogenicHeatExchange.tests.Cryomech_AL600_Test
+LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_ASSERT        | info    | [d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/tests/Cryomech_AL600_Test.mo:30:3-31:64:writable]
+|                 | |       | The following assertion has been violated at time 0.500000
+|                 | |       | ((noEvent(time < 0.5) or noEvent(abs(Q_sim) < 1e-9))) --> \"Cryomech_AL600_Test: Expected Q_sim = 0 before enabling.\"
+LOG_ASSERT        | info    | [d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/tests/Cryomech_AL600_Test.mo:30:3-31:64:writable]
+|                 | |       | The following assertion has been violated at time 0.500000
+|                 | |       | ((noEvent(time < 0.5) or noEvent(abs(Q_sim) < 1e-9))) --> \"Cryomech_AL600_Test: Expected Q_sim = 0 before enabling.\"
+LOG_ASSERT        | info    | Found event, previous asserts are ignored.
+LOG_ASSERT        | info    | [d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/tests/Cryomech_AL600_Test.mo:30:3-31:64:writable]
+|                 | |       | The following assertion has been violated at time 0.502000
+|                 | |       | ((noEvent(time < 0.5) or noEvent(abs(Q_sim) < 1e-9))) --> \"Cryomech_AL600_Test: Expected Q_sim = 0 before enabling.\"
+LOG_ASSERT        | error   | No event found, but assert was triggered. Throwing now!
+",
+    timeFrontend = 0.093788,
+    timeBackend = 0.0062093,
+    timeSimCode = 0.0014618,
+    timeTemplates = 0.0137212,
+    timeCompile = 5.1471209,
+    timeSimulation = 1.2960306,
+    timeTotal = 6.5587198
+end SimulationResult;
+""</pre>
+</body>
+</html>

@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.Min_T_Clamp_Param_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    // NOTE: In JavaScript string literals, a single backslash starts an escape.
+    // MathJax expects the *literal* delimiters "\(" and "\)", so we must
+    // emit "\\(" and "\\)" here.
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.Min_T_Clamp_Param_Test — Test Report</h1>
+  <p>Generated: 2026-04-23T13:56:16</p>
+  <p>Status: <span class='status-pass'>PASS</span></p>
+
+  <h2>Test Description</h2>
+  <p>A parameterized minimum-temperature clamp that activates a strong thermal connection to an internal fixed temperature only when the external port temperature falls below the setpoint. The physical purpose is to prevent a node from cooling below a prescribed minimum by switching in a low-resistance thermal path when needed. The report checks the active-state heat flow against the expected ON resistance.</p>
+
+  <h2>Mathematical Model</h2>
+  <p>\[Q_{port} = \frac{T_{port}-T_{set}}{R_c}\]</p>
+
+  <h2>Reference</h2>
+  <p>The reference is computed from the active clamp resistance and the imposed temperature difference between the port and the internal fixed-temperature setpoint.</p>
+<details>
+<summary>Python reference calculation code</summary>
+<p><em>Source: tools\component_tests\test_MIN_T_CLAMP_PARAM.py</em></p>
+<pre><code>"""Component-level test for CryogenicHeatExchange.Min_T_Clamp_Param."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+_THIS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(_THIS_DIR))
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    sys.path.insert(0, str(_SRC_DIR))
+
+from component_test_utils import compare, write_html_report  # noqa: E402
+from modelica_reviewer import config, omc  # noqa: E402
+from modelica_reviewer.cleanup import clean_openmodelica_artifacts  # noqa: E402
+from modelica_reviewer.result_csv import parse_final_values  # noqa: E402
+
+
+def main() -&gt; int:
+    test_model = "CryogenicHeatExchange.tests.Min_T_Clamp_Param_Test"
+
+    Cond_T = 100.0
+    T_high = 100.1
+    T_low = 99.9
+
+    Rc_on = 1e-6
+    Rc_off = 1e6
+
+    omc_output, csv_path = omc.simulate_modelica_model_by_name_csv(
+        test_model,
+        file_name_prefix="Min_T_Clamp_Param_Test",
+    )
+
+    vals = parse_final_values(csv_path, ["T_port_sim", "Rc_sim", "Q_sim"]).values
+
+    # At final time, the external temperature is T_low &lt; Cond_T -&gt; switch chooses Rc_on.
+    Q_ref = (T_low - Cond_T) / Rc_on
+
+    abs_tol = 1e-6
+    rel_tol = 1e-9
+    comparisons = (
+        compare("T_port (K)", T_low, vals["T_port_sim"], abs_tol=1e-9, rel_tol=1e-9),
+        compare("Rc (K/W)", Rc_on, vals["Rc_sim"], abs_tol=1e-12, rel_tol=0.0),
+        compare("Q_port (W)", Q_ref, vals["Q_sim"], abs_tol=abs_tol, rel_tol=rel_tol),
+    )
+
+    report_path = os.path.join(
+        config.MODELICA_DIR,
+        "tests",
+        "reports",
+        "Min_T_Clamp_Param_Test.html",
+    )
+
+    write_html_report(
+        report_path,
+        model_name=test_model,
+        params={
+            "Cond_T (K)": Cond_T,
+            "T_high (K)": T_high,
+            "T_low (K)": T_low,
+            "Rc_on (K/W)": Rc_on,
+            "Rc_off (K/W)": Rc_off,
+            "Q_ref (W)": Q_ref,
+            "abs_tol": abs_tol,
+            "rel_tol": rel_tol,
+        },
+        comparisons=comparisons,
+        omc_output=omc_output,
+        mathjax_blocks=[r"Q_{port} = \frac{T_{port}-T_{set}}{R_c}"],
+        extra_html=(
+            "&lt;h2&gt;Notes&lt;/h2&gt;"
+            "&lt;p&gt;This component behaves like a lower-temperature clamp: when the external port temperature drops below the setpoint, "
+            "it enables a very small convective resistance (large heat exchange to the internal fixed temperature). "
+            "When above, it uses a very large resistance (effectively inactive).&lt;/p&gt;"
+        ),
+    )
+
+    clean_openmodelica_artifacts(config.MODELICA_DIR, recursive=True, dry_run=False)
+
+    all_passed = all(c.passed for c in comparisons)
+    print(f"Report written: {report_path}")
+    for c in comparisons:
+        print(
+            f"{c.name}: analytic={c.analytic:.12g} sim={c.simulation:.12g} "
+            f"abs_err={c.abs_err:.3g} rel_err={c.rel_err:.3g} -&gt; {'OK' if c.passed else 'FAIL'}"
+        )
+    return 0 if all_passed else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())</code></pre>
+</details>
+
+  <h2>Notes</h2><p>This component behaves like a lower-temperature clamp: when the external port temperature drops below the setpoint, it enables a very small convective resistance (large heat exchange to the internal fixed temperature). When above, it uses a very large resistance (effectively inactive).</p>
+
+  <h2>Input Test Parameters</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>Cond_T (K)</td><td style='text-align:right'>100</td></tr>
+<tr><td>T_high (K)</td><td style='text-align:right'>100.1</td></tr>
+<tr><td>T_low (K)</td><td style='text-align:right'>99.9</td></tr>
+<tr><td>Rc_on (K/W)</td><td style='text-align:right'>1e-06</td></tr>
+<tr><td>Rc_off (K/W)</td><td style='text-align:right'>1000000</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Results Comparison (Python reference vs OpenModelica)</h2>
+  
+  <p><strong>Comparison tolerances:</strong> abs_tol = 1e-06, rel_tol = 1e-09</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Reference</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>T_port (K)</td><td style='text-align:right'>99.9</td><td style='text-align:right'>99.9</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Rc (K/W)</td><td style='text-align:right'>1e-06</td><td style='text-align:right'>1e-06</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q_port (W)</td><td style='text-align:right'>-100000</td><td style='text-align:right'>-100000</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>true
+"d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange"
+true
+record SimulationResult
+    resultFile = "d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Min_T_Clamp_Param_Test_res.csv",
+    simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-8, method = 'dassl', fileNamePrefix = 'Min_T_Clamp_Param_Test', options = '', outputFormat = 'csv', variableFilter = '.*', cflags = '', simflags = ''",
+    messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+    timeFrontend = 0.0787375,
+    timeBackend = 0.0051063,
+    timeSimCode = 0.0011429,
+    timeTemplates = 0.0110559,
+    timeCompile = 3.0652095,
+    timeSimulation = 1.3450844,
+    timeTotal = 4.5067056
+end SimulationResult;
+"[d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Min_T_Clamp_Param.mo:10:3-10:84:writable] Warning: Components are deprecated in class.
+[d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Min_T_Clamp_Param.mo:11:3-12:78:writable] Warning: Components are deprecated in class.
+[d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Min_T_Clamp_Param.mo:13:3-14:114:writable] Warning: Components are deprecated in class.
+[d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Min_T_Clamp_Param.mo:15:3-16:114:writable] Warning: Components are deprecated in class.
+[d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Min_T_Clamp_Param.mo:17:3-18:114:writable] Warning: Components are deprecated in class.
+[d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Min_T_Clamp_Param.mo:19:3-20:112:writable] Warning: Components are deprecated in class.
+[d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Min_T_Clamp_Param.mo:21:3-22:114:writable] Warning: Components are deprecated in class.
+[d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Min_T_Clamp_Param.mo:23:3-24:115:writable] Warning: Components are deprecated in class.
+[d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Min_T_Clamp_Param.mo:25:3-26:113:writable] Warning: Components are deprecated in class.
+[d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Min_T_Clamp_Param.mo:27:3-28:113:writable] Warning: Components are deprecated in class.
+[d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Min_T_Clamp_Param.mo:30:3-31:71:writable] Warning: Equation sections are deprecated in class.
+"</pre>
+</body>
+</html>

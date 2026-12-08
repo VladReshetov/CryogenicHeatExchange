@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.SS304_Conductor_Nodal_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    // NOTE: In JavaScript string literals, a single backslash starts an escape.
+    // MathJax expects the *literal* delimiters "\(" and "\)", so we must
+    // emit "\\(" and "\\)" here.
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.SS304_Conductor_Nodal_Test — Test Report</h1>
+  <p>Generated: 2026-04-23T13:57:04</p>
+  <p>Status: <span class='status-pass'>PASS</span></p>
+
+  <h2>Test Description</h2>
+  <p>A discretized nodal model of a stainless-steel SS304 conductor between fixed hot and cold boundaries. Physically, the bar is represented as a distributed one-dimensional chain rather than a single lumped conductor, so the internal temperature gradient is resolved segment-by-segment while carrying a common steady-state heat flow. The report compares the total nodal heat leak against an equivalent SS304 reference and documents that small differences are acceptable because the reference is a mean-temperature approximation.</p>
+
+  <h2>Mathematical Model</h2>
+  <p>\[Q \approx \frac{k(T_{mean}) A}{L}(T_{hot}-T_{cold})\]</p>
+
+  <h2>Reference</h2>
+  <p>The reference uses an equivalent single SS304 conductor evaluated at representative temperature conditions; small differences are expected because the nodal chain resolves the distributed temperature profile.</p>
+<details>
+<summary>Python reference calculation code</summary>
+<p><em>Source: tools\component_tests\test_SS304_Conductor_Nodal.py</em></p>
+<pre><code>"""Component-level test for CryogenicHeatExchange.SS304_Conductor_Nodal."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+_THIS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(_THIS_DIR))
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    sys.path.insert(0, str(_SRC_DIR))
+
+from component_test_utils import compare, write_html_report  # noqa: E402
+from modelica_reviewer import config, omc  # noqa: E402
+from modelica_reviewer.cleanup import clean_openmodelica_artifacts  # noqa: E402
+from modelica_reviewer.result_csv import parse_final_values  # noqa: E402
+
+
+def main() -&gt; int:
+    # Main nodal model under test
+    test_model = "CryogenicHeatExchange.tests.SS304_Conductor_Nodal_Test"
+
+    # Must match defaults in SS304_Conductor_Nodal_Test.mo
+    length = 0.10
+    area = 1e-4
+    T_hot = 300.0
+    T_cold = 100.0
+
+    # Reference: equivalent lumped SS304_Conductor evaluated at mean temperature
+    T_mean = 0.5 * (T_hot + T_cold)
+
+    def k_ss304(T: float) -&gt; float:
+        if T &lt;= 45.0:
+            return (
+                6.006594e-7 * T**4
+                - 8.390067e-5 * T**3
+                + 0.003720604 * T**2
+                + 0.06460546 * T
+                - 0.03740871
+            )
+        if T &lt;= 293.0:
+            return (
+                -3.988389e-9 * T**4
+                + 3.411681e-6 * T**3
+                - 0.001088656 * T**2
+                + 0.1813807 * T
+                - 1.031521
+            )
+        return 0.02864915 * T + 6.742253
+
+    G_ref = k_ss304(T_mean) * area / length
+    Q_ref = G_ref * (T_hot - T_cold)
+
+    omc_output, csv_path = omc.simulate_modelica_model_by_name_csv(
+        test_model,
+        file_name_prefix="SS304_Conductor_Nodal_Test",
+    )
+
+    vals = parse_final_values(csv_path, ["Q_sim"]).values
+
+    abs_tol = 1e-6
+    rel_tol = 2e-2  # nodal chain uses temperature-dependent k(T_avg) per segment
+
+    comparisons = (
+        compare("Q (W)", Q_ref, vals["Q_sim"], abs_tol=abs_tol, rel_tol=rel_tol),
+    )
+
+    report_path = os.path.join(
+        config.MODELICA_DIR,
+        "tests",
+        "reports",
+        "SS304_Conductor_Nodal_Test.html",
+    )
+
+    write_html_report(
+        report_path,
+        model_name=test_model,
+        params={
+            "length (m)": length,
+            "area (m^2)": area,
+            "T_hot (K)": T_hot,
+            "T_cold (K)": T_cold,
+            "T_mean (K)": T_mean,
+            "Q_ref (W)": Q_ref,
+            "abs_tol": abs_tol,
+            "rel_tol": rel_tol,
+        },
+        comparisons=comparisons,
+        omc_output=omc_output,
+        mathjax_blocks=[r"Q \approx \frac{k(T_{mean}) A}{L}(T_{hot}-T_{cold})"],
+        extra_html=(
+            "&lt;h2&gt;Reference&lt;/h2&gt;"
+            "&lt;p&gt;The reference uses an equivalent single SS304_Conductor evaluated at the mean temperature. "
+            "The nodal chain distributes temperature along the strap, so a few percent deviation is expected.&lt;/p&gt;"
+        ),
+    )
+
+    clean_openmodelica_artifacts(config.MODELICA_DIR, recursive=True, dry_run=False)
+
+    all_passed = all(c.passed for c in comparisons)
+    print(f"Report written: {report_path}")
+    for c in comparisons:
+        print(
+            f"{c.name}: analytic={c.analytic:.12g} sim={c.simulation:.12g} "
+            f"abs_err={c.abs_err:.3g} rel_err={c.rel_err:.3g} -&gt; {'OK' if c.passed else 'FAIL'}"
+        )
+    return 0 if all_passed else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())</code></pre>
+</details>
+
+  <h2>Input Test Parameters</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>length (m)</td><td style='text-align:right'>0.1</td></tr>
+<tr><td>area (m^2)</td><td style='text-align:right'>0.0001</td></tr>
+<tr><td>T_hot (K)</td><td style='text-align:right'>300</td></tr>
+<tr><td>T_cold (K)</td><td style='text-align:right'>100</td></tr>
+<tr><td>T_mean (K)</td><td style='text-align:right'>200</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Results Comparison (Python reference vs OpenModelica)</h2>
+  
+  <p><strong>Comparison tolerances:</strong> abs_tol = 1e-06, rel_tol = 0.02</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Reference</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Q (W)</td><td style='text-align:right'>2.52208092</td><td style='text-align:right'>2.50807206127</td><td style='text-align:right'>-0.0140088587293</td><td style='text-align:right'>-0.00555448424282</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>true
+"d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange"
+true
+record SimulationResult
+    resultFile = "d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/SS304_Conductor_Nodal_Test_res.csv",
+    simulationOptions = "startTime = 0.0, stopTime = 1e4, numberOfIntervals = 500, tolerance = 1e-6, method = 'dassl', fileNamePrefix = 'SS304_Conductor_Nodal_Test', options = '', outputFormat = 'csv', variableFilter = '.*', cflags = '', simflags = ''",
+    messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+    timeFrontend = 0.1020573,
+    timeBackend = 0.2607908,
+    timeSimCode = 0.0440568,
+    timeTemplates = 0.0460045,
+    timeCompile = 3.6490363,
+    timeSimulation = 1.4524587,
+    timeTotal = 5.5553811
+end SimulationResult;
+"Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts.
+Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+"</pre>
+</body>
+</html>

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.Cu_Straps_Nodal_No_ApiezonN_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    // NOTE: In JavaScript string literals, a single backslash starts an escape.
+    // MathJax expects the *literal* delimiters "\(" and "\)", so we must
+    // emit "\\(" and "\\)" here.
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.Cu_Straps_Nodal_No_ApiezonN_Test — Test Report</h1>
+  <p>Generated: 2026-04-23T13:50:49</p>
+  <p>Status: <span class='status-pass'>PASS</span></p>
+
+  <h2>Test Description</h2>
+  <p>A discretized nodal model of a copper strap with no interface grease layers, represented as a series of copper segments between fixed boundary temperatures. Physically, the strap is a distributed one-dimensional conductor with internal node temperatures that adjust until a uniform steady-state heat flow passes through every segment. The report checks that the total heat leak through the nodal chain matches the independently solved series-network reference.</p>
+
+  <h2>Mathematical Model</h2>
+  <p>\[Q = \frac{k(T_{avg})A}{L}(T_{in}-T_{out})\ \text{(per segment)}\]</p>
+
+  <h2>Reference</h2>
+  <p>The reference is computed by solving the equivalent one-dimensional series network of copper segments using the same per-segment conduction law as the Modelica strap model.</p>
+<details>
+<summary>Python reference calculation code</summary>
+<p><em>Source: tools\component_tests\test_Cu_Straps_Nodal_No_ApiezonN.py</em></p>
+<pre><code>"""Component-level test for CryogenicHeatExchange.Cu_Straps_Nodal_No_ApiezonN."""
+
+from __future__ import annotations
+
+import math
+import os
+import sys
+from pathlib import Path
+
+_THIS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(_THIS_DIR))
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    sys.path.insert(0, str(_SRC_DIR))
+
+from component_test_utils import KSegment, compare, solve_series_heat_flow, write_html_report  # noqa: E402
+from modelica_reviewer import config, omc  # noqa: E402
+from modelica_reviewer.cleanup import clean_openmodelica_artifacts  # noqa: E402
+from modelica_reviewer.result_csv import parse_final_values  # noqa: E402
+
+
+def _clamp(x: float, lo: float, hi: float) -&gt; float:
+    return lo if x &lt; lo else hi if x &gt; hi else x
+
+
+def k_cu_rrr150(T: float) -&gt; float:
+    Te = _clamp(T, 4.0, 300.0)
+    sqrtT = math.sqrt(Te)
+    T32 = Te * sqrtT
+    T2 = Te * Te
+    num = 2.3797 - 0.98615 * sqrtT + 0.30475 * Te - 0.046897 * T32 + 0.0029988 * T2
+    den = 1 - 0.4918 * sqrtT + 0.13942 * Te - 0.019713 * T32 + 0.0011969 * T2
+    return 10 ** (num / den)
+
+
+def main() -&gt; int:
+    test_model = "CryogenicHeatExchange.tests.Cu_Straps_Nodal_No_ApiezonN_Test"
+
+    width = 0.01
+    length = 0.10
+    thickness = 0.002
+    n = 10
+    A = width * thickness
+    T_hot = 300.0
+    T_cold = 100.0
+
+    dx = length / n
+    segments = [
+        KSegment(L=dx / 2, A=A, k_fun=k_cu_rrr150, name="left"),
+        *[KSegment(L=dx, A=A, k_fun=k_cu_rrr150, name=f"mid_{i}") for i in range(n - 1)],
+        KSegment(L=dx / 2, A=A, k_fun=k_cu_rrr150, name="right"),
+    ]
+    Q_ref = solve_series_heat_flow(segments, T_hot=T_hot, T_cold=T_cold)
+
+    omc_output, csv_path = omc.simulate_modelica_model_by_name_csv(
+        test_model,
+        file_name_prefix="Cu_Straps_Nodal_No_ApiezonN_Test",
+    )
+
+    vals = parse_final_values(csv_path, ["Q_sim"]).values
+
+    abs_tol = 1e-6
+    rel_tol = 2e-3
+    comparisons = (
+        compare("Q (W)", Q_ref, vals["Q_sim"], abs_tol=abs_tol, rel_tol=rel_tol),
+    )
+
+    report_path = os.path.join(
+        config.MODELICA_DIR,
+        "tests",
+        "reports",
+        "Cu_Straps_Nodal_No_ApiezonN_Test.html",
+    )
+
+    write_html_report(
+        report_path,
+        model_name=test_model,
+        params={
+            "width (m)": width,
+            "length (m)": length,
+            "thickness (m)": thickness,
+            "A (m^2)": A,
+            "n": n,
+            "T_hot (K)": T_hot,
+            "T_cold (K)": T_cold,
+            "Q_ref (W)": Q_ref,
+            "abs_tol": abs_tol,
+            "rel_tol": rel_tol,
+        },
+        comparisons=comparisons,
+        omc_output=omc_output,
+        mathjax_blocks=[r"Q = \frac{k(T_{avg})A}{L}(T_{in}-T_{out})\ \text{(per segment)}"],
+        extra_html=(
+            "&lt;h2&gt;Reference&lt;/h2&gt;"
+            "&lt;p&gt;The reference is computed by solving a 1D series network of copper segments using the same "
+            "per-segment law as the Modelica component &lt;code&gt;Cu_Straps&lt;/code&gt;.&lt;/p&gt;"
+        ),
+    )
+
+    clean_openmodelica_artifacts(config.MODELICA_DIR, recursive=True, dry_run=False)
+
+    all_passed = all(c.passed for c in comparisons)
+    print(f"Report written: {report_path}")
+    for c in comparisons:
+        print(
+            f"{c.name}: analytic={c.analytic:.12g} sim={c.simulation:.12g} "
+            f"abs_err={c.abs_err:.3g} rel_err={c.rel_err:.3g} -&gt; {'OK' if c.passed else 'FAIL'}"
+        )
+    return 0 if all_passed else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())</code></pre>
+</details>
+
+  <h2>Input Test Parameters</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>width (m)</td><td style='text-align:right'>0.01</td></tr>
+<tr><td>length (m)</td><td style='text-align:right'>0.1</td></tr>
+<tr><td>thickness (m)</td><td style='text-align:right'>0.002</td></tr>
+<tr><td>A (m^2)</td><td style='text-align:right'>2e-05</td></tr>
+<tr><td>n</td><td style='text-align:right'>10</td></tr>
+<tr><td>T_hot (K)</td><td style='text-align:right'>300</td></tr>
+<tr><td>T_cold (K)</td><td style='text-align:right'>100</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Results Comparison (Python reference vs OpenModelica)</h2>
+  
+  <p><strong>Comparison tolerances:</strong> abs_tol = 1e-06, rel_tol = 0.002</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Reference</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Q (W)</td><td style='text-align:right'>16.5639253375</td><td style='text-align:right'>16.5639253374</td><td style='text-align:right'>-7.65751906329e-11</td><td style='text-align:right'>-4.62300988881e-12</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>true
+"d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange"
+true
+record SimulationResult
+    resultFile = "d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Cu_Straps_Nodal_No_ApiezonN_Test_res.csv",
+    simulationOptions = "startTime = 0.0, stopTime = 1000.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'dassl', fileNamePrefix = 'Cu_Straps_Nodal_No_ApiezonN_Test', options = '', outputFormat = 'csv', variableFilter = '.*', cflags = '', simflags = ''",
+    messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+    timeFrontend = 0.0997295,
+    timeBackend = 0.1842422,
+    timeSimCode = 0.0307158,
+    timeTemplates = 0.0572523,
+    timeCompile = 3.8330972,
+    timeSimulation = 1.567035,
+    timeTotal = 5.7725674
+end SimulationResult;
+"Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts.
+Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+"</pre>
+</body>
+</html>

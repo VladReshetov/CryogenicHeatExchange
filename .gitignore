@@ -1,0 +1,76 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local environment files / secrets
+.env
+.env.*
+!.env.example
+
+# OS / IDE
+.vscode/
+*.swp
+Thumbs.db
+Desktop.ini
+
+# Legacy / archived package folders (not part of the current release)
+Heat_Exchange_Cryo_Library WIP 0.2/
+Heat_Exchange_Cryo_Library*/
+Heat_Exchange_Cryo_Library*.zip
+WIP*.*
+*.code-workspace
+
+# OpenModelica / OMC build artifacts (keep tests/reports HTML)
+*_res.mat
+*_res.csv
+*_info.json
+*_init.xml
+*_Jac*.bin
+*_build/
+*.c
+*.h
+*.o
+*.obj
+*.exe
+*.dll
+*.so
+*.dylib
+*.log
+*.bat
+*.makefile
+*_makefile
+*.libs
+*_prof.intdata
+*_prof.realdata
+*.bak-mo
+run_*_Test.mos
+
+# Generated archives
+*.zip
+
+# Local development and publication-excluded content
+/.kilo/
+/docs/
+/references/
+/02 Open Source Release Logistics/
+/.clineignore
+/.clinerules
+/PRESENTATION_PROPOSAL.md
+/PRESENTATION_PROPOSAL.pdf
+/PT60-CP103-Cryocooler-Capacity-Curve.pdf
+/PT60-CP103-Cryocooler-Specification-Sheet.pdf
+/readme.html
+/readme.txt
+/Small_Test_Cryostat_1.mo
+/TEST_CRYOSTAT.mo
+/AGENTS.md

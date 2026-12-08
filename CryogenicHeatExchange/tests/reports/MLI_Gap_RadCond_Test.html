@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.MLI_Gap_RadCond_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    // NOTE: In JavaScript string literals, a single backslash starts an escape.
+    // MathJax expects the *literal* delimiters "\(" and "\)", so we must
+    // emit "\\(" and "\\)" here.
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.MLI_Gap_RadCond_Test — Test Report</h1>
+  <p>Generated: 2026-05-25T11:43:39</p>
+  <p>Status: <span class='status-pass'>PASS</span></p>
+
+  
+  <h2>Test Description</h2>
+  <p>A direct single-gap MLI verification between fixed hot and cold boundary temperatures. The component combines spacer conduction with gray-surface radiation using temperature-dependent emissivity and spacer conductance evaluated at the gap mean temperature. The report checks the resulting heat flow against the same closed-form one-gap equation evaluated independently in Python.</p>
+
+
+  <h2>Mathematical Model</h2>
+  <p>\[Q = G_{cond}(T_m)(T_h-T_c) + G_r(T_m)\sigma(T_h^4-T_c^4)\]</p>
+<p>\[G_{cond}=n_{layers} d_{g,k} T_m^{d_{g,m}} A,\quad G_r=\frac{A\epsilon(T_m)}{2-\epsilon(T_m)}\]</p>
+
+  
+  <h2>Reference</h2>
+  <p>The reference is a direct Python evaluation of the MLI gap equation using the same emissivity clamp, spacer-conduction power law, and Stefan-Boltzmann radiation term.</p>
+<details>
+<summary>Python reference calculation code</summary>
+<p><em>Source: tools\component_tests\test_MLI_Gap_RadCond.py</em></p>
+<pre><code>"""Component-level test for CryogenicHeatExchange.MLI_Gap_RadCond."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+_THIS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(_THIS_DIR))
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    sys.path.insert(0, str(_SRC_DIR))
+
+from component_test_utils import compare, write_html_report  # noqa: E402
+from modelica_reviewer import config, omc  # noqa: E402
+from modelica_reviewer.cleanup import clean_openmodelica_artifacts  # noqa: E402
+from modelica_reviewer.result_csv import parse_final_values  # noqa: E402
+
+
+def q_gap_radcond(
+    *,
+    surface_area: float,
+    n_layers: int,
+    t_hot: float,
+    t_cold: float,
+    eps_a: float = 0.012,
+    eps_b: float = 4.5e-5,
+    eps_c: float = 7.0e-8,
+    eps_min: float = 1e-6,
+    eps_max: float = 0.999999,
+    dg_k: float = 1.5164793257680264e-6,
+    dg_m: float = 1.3233333333333333,
+    sigma: float = 5.670374419184431e-8,
+) -&gt; float:
+    """Return heat flow through one MLI_Gap_RadCond link."""
+
+    t_mean = 0.5 * (t_hot + t_cold)
+    eps_raw = eps_a + eps_b * t_mean + eps_c * t_mean * t_mean
+    eps = min(eps_max, max(eps_min, eps_raw))
+    gr = surface_area * eps / (2.0 - eps)
+    dg_base = dg_k * (max(1e-12, t_mean) ** dg_m)
+    g_cond = dg_base * float(n_layers) * surface_area
+    return g_cond * (t_hot - t_cold) + gr * sigma * (t_hot**4 - t_cold**4)
+
+
+def main() -&gt; int:
+    test_model = "CryogenicHeatExchange.tests.MLI_Gap_RadCond_Test"
+
+    surface_area = 1.0
+    n_layers = 10
+    t_hot = 300.0
+    t_cold = 77.0
+    t_mean = 0.5 * (t_hot + t_cold)
+
+    omc_output, csv_path = omc.simulate_modelica_model_by_name_csv(
+        test_model,
+        file_name_prefix="MLI_Gap_RadCond_Test",
+    )
+
+    vals = parse_final_values(csv_path, ["T_mean_sim", "Q_sim"]).values
+
+    q_ref = q_gap_radcond(
+        surface_area=surface_area,
+        n_layers=n_layers,
+        t_hot=t_hot,
+        t_cold=t_cold,
+    )
+
+    abs_tol = 1e-9
+    rel_tol = 1e-6
+
+    comparisons = (
+        compare("T_mean (K)", t_mean, vals["T_mean_sim"], abs_tol=abs_tol, rel_tol=rel_tol),
+        compare("Q (W)", q_ref, vals["Q_sim"], abs_tol=abs_tol, rel_tol=rel_tol),
+    )
+
+    report_path = os.path.join(
+        config.MODELICA_DIR,
+        "tests",
+        "reports",
+        "MLI_Gap_RadCond_Test.html",
+    )
+
+    write_html_report(
+        report_path,
+        model_name=test_model,
+        params={
+            "SurfaceArea (m^2)": surface_area,
+            "n_layers": n_layers,
+            "T_hot (K)": t_hot,
+            "T_cold (K)": t_cold,
+            "abs_tol": abs_tol,
+            "rel_tol": rel_tol,
+        },
+        comparisons=comparisons,
+        omc_output=omc_output,
+        mathjax_blocks=[
+            r"Q = G_{cond}(T_m)(T_h-T_c) + G_r(T_m)\sigma(T_h^4-T_c^4)",
+            r"G_{cond}=n_{layers} d_{g,k} T_m^{d_{g,m}} A,\quad G_r=\frac{A\epsilon(T_m)}{2-\epsilon(T_m)}",
+        ],
+    )
+
+    clean_openmodelica_artifacts(config.MODELICA_DIR, recursive=True, dry_run=False)
+
+    all_passed = all(c.passed for c in comparisons)
+    print(f"Report written: {report_path}")
+    for c in comparisons:
+        print(
+            f"{c.name}: analytic={c.analytic:.12g} sim={c.simulation:.12g} "
+            f"abs_err={c.abs_err:.3g} rel_err={c.rel_err:.3g} -&gt; {'OK' if c.passed else 'FAIL'}"
+        )
+    return 0 if all_passed else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())</code></pre>
+</details>
+
+
+  
+
+  <h2>Input Test Parameters</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>SurfaceArea (m^2)</td><td style='text-align:right'>1</td></tr>
+<tr><td>n_layers</td><td style='text-align:right'>10</td></tr>
+<tr><td>T_hot (K)</td><td style='text-align:right'>300</td></tr>
+<tr><td>T_cold (K)</td><td style='text-align:right'>77</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Results Comparison (Python reference vs OpenModelica)</h2>
+  
+  <p><strong>Comparison tolerances:</strong> abs_tol = 1e-09, rel_tol = 1e-06</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Reference</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>T_mean (K)</td><td style='text-align:right'>188.5</td><td style='text-align:right'>188.5</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q (W)</td><td style='text-align:right'>8.78159659691</td><td style='text-align:right'>8.78159659691</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>true
+"D:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange"
+true
+record SimulationResult
+    resultFile = "D:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/MLI_Gap_RadCond_Test_res.csv",
+    simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-8, method = 'dassl', fileNamePrefix = 'MLI_Gap_RadCond_Test', options = '', outputFormat = 'csv', variableFilter = '.*', cflags = '', simflags = ''",
+    messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+    timeFrontend = 0.1187169,
+    timeBackend = 0.011828,
+    timeSimCode = 0.003884,
+    timeTemplates = 0.040855,
+    timeCompile = 6.9334033,
+    timeSimulation = 1.4836348,
+    timeTotal = 8.5930745
+end SimulationResult;
+""</pre>
+
+</body>
+</html>

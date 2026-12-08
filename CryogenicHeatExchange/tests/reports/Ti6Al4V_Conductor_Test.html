@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.Ti6Al4V_Conductor_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.Ti6Al4V_Conductor_Test — Test Report</h1>
+  <p>Generated: 2026-04-23T13:57:25</p>
+  <p>Status: <span class='status-pass'>PASS</span></p>
+
+  <h2>Test Description</h2>
+  <p>Steady-state one-dimensional conduction through a Ti-6Al-4V bar between fixed hot and cold temperatures. The report checks the temperature-dependent titanium-alloy conductivity correlation, resulting conductance, and heat flow against the corresponding analytic conduction formula for the same bar geometry.</p>
+
+  <h2>Mathematical Model</h2>
+  <p>\[ Q = \frac{k(T_{mean}) A}{L} (T_{hot} - T_{cold}) \]</p>
+
+  <h2>Reference</h2>
+  <p>The reference is computed analytically from Fourier's law using the Ti-6Al-4V conductivity correlation evaluated at the mean temperature.</p>
+<details>
+<summary>Python reference calculation code</summary>
+<p><em>Source: tools\component_tests\test_Ti6Al4V_Conductor.py</em></p>
+<pre><code>"""Component-level test for CryogenicHeatExchange.Ti6Al4V_Conductor."""
+
+from __future__ import annotations
+
+import os
+import sys
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, Tuple
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    sys.path.insert(0, str(_SRC_DIR))
+
+from modelica_reviewer import config, omc  # noqa: E402
+from modelica_reviewer.cleanup import clean_openmodelica_artifacts  # noqa: E402
+from modelica_reviewer.result_csv import parse_final_values  # noqa: E402
+
+
+def _clamp(x: float, lo: float, hi: float) -&gt; float:
+    return lo if x &lt; lo else hi if x &gt; hi else x
+
+
+def k_ti6al4v(T: float) -&gt; float:
+    """Ti-6Al-4V conductivity correlation (W/m/K).
+
+    Matches the reference piecewise function (Umezawa &amp; Ishikawa 1992; Deem/Wood/Lucks 1958):
+    - 4 &lt;= T &lt; 9 K: 2nd-order
+    - 9 &lt;= T &lt; 311 K: 3rd-order
+    - 311 &lt;= T &lt;= 811 K: 3rd-order
+    - else: returns a large sentinel value (1e100)
+    """
+
+    if 4.0 &lt;= T &lt; 9.0:
+        return (-1.785714e-004) * T**2 + (1.026071e-001) * T + (-8.721429e-002)
+    if 9.0 &lt;= T &lt; 311.0:
+        return (3.681380e-007) * T**3 + (-2.883179e-004) * T**2 + (7.648919e-002) * T + (1.560505e-001)
+    if 311.0 &lt;= T &lt;= 811.0:
+        return (-2.273481e-008) * T**3 + (4.468662e-005) * T**2 + (-1.485211e-002) * T + (8.114005e000)
+    return 1e100
+
+
+@dataclass(frozen=True)
+class Comparison:
+    name: str
+    analytic: float
+    simulation: float
+    abs_err: float
+    rel_err: float
+    passed: bool
+
+
+def _compare(
+    name: str,
+    analytic: float,
+    simulation: float,
+    *,
+    abs_tol: float,
+    rel_tol: float,
+) -&gt; Comparison:
+    abs_err = simulation - analytic
+    denom = max(abs(analytic), abs(simulation), 1e-12)
+    rel_err = abs_err / denom
+    passed = abs(abs_err) &lt;= abs_tol + rel_tol * denom
+    return Comparison(
+        name=name,
+        analytic=analytic,
+        simulation=simulation,
+        abs_err=abs_err,
+        rel_err=rel_err,
+        passed=passed,
+    )
+
+
+def _write_html_report(
+    report_path: str,
+    *,
+    model_name: str,
+    params: Dict[str, float],
+    comparisons: Tuple[Comparison, ...],
+    omc_output: str,
+) -&gt; None:
+    os.makedirs(os.path.dirname(report_path), exist_ok=True)
+
+    all_passed = all(c.passed for c in comparisons)
+    status = "PASS" if all_passed else "FAIL"
+
+    rows = "\n".join(
+        f"&lt;tr&gt;&lt;td&gt;{c.name}&lt;/td&gt;"
+        f"&lt;td style='text-align:right'&gt;{c.analytic:.12g}&lt;/td&gt;"
+        f"&lt;td style='text-align:right'&gt;{c.simulation:.12g}&lt;/td&gt;"
+        f"&lt;td style='text-align:right'&gt;{c.abs_err:.12g}&lt;/td&gt;"
+        f"&lt;td style='text-align:right'&gt;{c.rel_err:.12g}&lt;/td&gt;"
+        f"&lt;td style='text-align:center'&gt;{'OK' if c.passed else 'OUT OF TOL'}&lt;/td&gt;&lt;/tr&gt;"
+        for c in comparisons
+    )
+
+    param_rows = "\n".join(
+        f"&lt;tr&gt;&lt;td&gt;{k}&lt;/td&gt;&lt;td style='text-align:right'&gt;{v:.12g}&lt;/td&gt;&lt;/tr&gt;"
+        for k, v in params.items()
+    )
+
+    omc_tail = (omc_output or "").strip()
+    if len(omc_tail) &gt; 4000:
+        omc_tail = "... [TRUNCATED]\n\n" + omc_tail[-4000:]
+
+    html = f"""&lt;!doctype html&gt;
+&lt;html lang='en'&gt;
+&lt;head&gt;
+  &lt;meta charset='utf-8' /&gt;
+  &lt;title&gt;{model_name} report&lt;/title&gt;
+  &lt;style&gt;
+    body {{ font-family: Segoe UI, Arial, sans-serif; margin: 24px; }}
+    code, pre {{ background: #f6f8fa; padding: 2px 4px; }}
+    pre {{ padding: 12px; overflow-x: auto; }}
+    table {{ border-collapse: collapse; width: 100%; margin: 12px 0; }}
+    th, td {{ border: 1px solid #ddd; padding: 8px; }}
+    th {{ background: #f0f0f0; }}
+    .status-pass {{ color: #0a6; font-weight: bold; }}
+    .status-fail {{ color: #c00; font-weight: bold; }}
+  &lt;/style&gt;
+  &lt;script&gt;
+    window.MathJax = {{ tex: {{ inlineMath: [['$','$'], ['\\\\(','\\\\)']] }} }};
+  &lt;/script&gt;
+  &lt;script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'&gt;&lt;/script&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;h1&gt;{model_name} — Test Report&lt;/h1&gt;
+  &lt;p&gt;Generated: {datetime.now().isoformat(timespec='seconds')}&lt;/p&gt;
+  &lt;p&gt;Status: &lt;span class='{'status-pass' if all_passed else 'status-fail'}'&gt;{status}&lt;/span&gt;&lt;/p&gt;
+
+  &lt;h2&gt;Mathematical Model&lt;/h2&gt;
+  &lt;p&gt;\\[ Q = \\frac{{k(T_{{mean}}) A}}{{L}} (T_{{hot}} - T_{{cold}}) \\]&lt;/p&gt;
+
+  &lt;h2&gt;Test Scenario&lt;/h2&gt;
+  &lt;table&gt;
+    &lt;thead&gt;&lt;tr&gt;&lt;th&gt;Parameter&lt;/th&gt;&lt;th&gt;Value&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;
+    &lt;tbody&gt;
+      {param_rows}
+    &lt;/tbody&gt;
+  &lt;/table&gt;
+
+  &lt;h2&gt;Comparison (Python analytic vs OpenModelica)&lt;/h2&gt;
+  &lt;table&gt;
+    &lt;thead&gt;
+      &lt;tr&gt;
+        &lt;th&gt;Quantity&lt;/th&gt;
+        &lt;th&gt;Analytic&lt;/th&gt;
+        &lt;th&gt;Simulation&lt;/th&gt;
+        &lt;th&gt;Abs error&lt;/th&gt;
+        &lt;th&gt;Rel error&lt;/th&gt;
+        &lt;th&gt;Result&lt;/th&gt;
+      &lt;/tr&gt;
+    &lt;/thead&gt;
+    &lt;tbody&gt;
+      {rows}
+    &lt;/tbody&gt;
+  &lt;/table&gt;
+
+  &lt;h2&gt;OpenModelica Output (tail)&lt;/h2&gt;
+  &lt;pre&gt;{omc_tail}&lt;/pre&gt;
+
+&lt;/body&gt;
+&lt;/html&gt;
+"""
+
+    with open(report_path, "w", encoding="utf-8") as f:
+        f.write(html)
+
+
+def main() -&gt; int:
+    test_model = "CryogenicHeatExchange.tests.Ti6Al4V_Conductor_Test"
+
+    # Must match defaults in Ti6Al4V_Conductor_Test.mo
+    length = 0.10
+    A = 1e-4
+    T_hot = 300.0
+    T_cold = 100.0
+
+    T_min_valid = 4.0
+    T_max_valid = 811.0
+
+    omc_output, csv_path = omc.simulate_modelica_model_by_name_csv(
+        test_model,
+        file_name_prefix="Ti6Al4V_Conductor_Test",
+    )
+
+    vals = parse_final_values(csv_path, ["T_mean_sim", "k_sim", "G_sim", "Q_sim"]).values
+
+    T_mean = 0.5 * (T_hot + T_cold)
+    k_ref = k_ti6al4v(T_mean)
+    G_ref = k_ref * A / length
+    Q_ref = G_ref * (T_hot - T_cold)
+
+    abs_tol = 1e-9
+    rel_tol = 1e-6
+
+    comparisons = (
+        _compare("T_mean (K)", T_mean, vals["T_mean_sim"], abs_tol=abs_tol, rel_tol=rel_tol),
+        _compare("k (W/m/K)", k_ref, vals["k_sim"], abs_tol=abs_tol, rel_tol=rel_tol),
+        _compare("G (W/K)", G_ref, vals["G_sim"], abs_tol=abs_tol, rel_tol=rel_tol),
+        _compare("Q (W)", Q_ref, vals["Q_sim"], abs_tol=abs_tol, rel_tol=rel_tol),
+    )
+
+    report_path = os.path.join(
+        config.MODELICA_DIR,
+        "tests",
+        "reports",
+        "Ti6Al4V_Conductor_Test.html",
+    )
+
+    _write_html_report(
+        report_path,
+        model_name=test_model,
+        params={
+            "length (m)": length,
+            "A (m^2)": A,
+            "T_hot (K)": T_hot,
+            "T_cold (K)": T_cold,
+            "abs_tol": abs_tol,
+            "rel_tol": rel_tol,
+        },
+        comparisons=comparisons,
+        omc_output=omc_output,
+    )
+
+    clean_openmodelica_artifacts(config.MODELICA_DIR, recursive=True, dry_run=False)
+
+    all_passed = all(c.passed for c in comparisons)
+    print(f"Report written: {report_path}")
+    for c in comparisons:
+        print(
+            f"{c.name}: analytic={c.analytic:.12g} sim={c.simulation:.12g} "
+            f"abs_err={c.abs_err:.3g} rel_err={c.rel_err:.3g} -&gt; {'OK' if c.passed else 'FAIL'}"
+        )
+    return 0 if all_passed else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())</code></pre>
+</details>
+
+  <h2>Input Test Parameters</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>length (m)</td><td style='text-align:right'>0.1</td></tr>
+<tr><td>A (m^2)</td><td style='text-align:right'>0.0001</td></tr>
+<tr><td>T_hot (K)</td><td style='text-align:right'>300</td></tr>
+<tr><td>T_cold (K)</td><td style='text-align:right'>100</td></tr>
+
+
+    </tbody>
+  </table>
+
+  <h2>Results Comparison (Python reference vs OpenModelica)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Reference</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>T_mean (K)</td><td style='text-align:right'>200</td><td style='text-align:right'>200</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>k (W/m/K)</td><td style='text-align:right'>6.8662765</td><td style='text-align:right'>6.8662765</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>G (W/K)</td><td style='text-align:right'>0.0068662765</td><td style='text-align:right'>0.0068662765</td><td style='text-align:right'>-8.67361737988e-19</td><td style='text-align:right'>-1.26321993877e-16</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q (W)</td><td style='text-align:right'>1.3732553</td><td style='text-align:right'>1.3732553</td><td style='text-align:right'>4.4408920985e-16</td><td style='text-align:right'>3.23384304324e-16</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>true
+"d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange"
+true
+record SimulationResult
+    resultFile = "d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Ti6Al4V_Conductor_Test_res.csv",
+    simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'dassl', fileNamePrefix = 'Ti6Al4V_Conductor_Test', options = '', outputFormat = 'csv', variableFilter = '.*', cflags = '', simflags = ''",
+    messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+    timeFrontend = 0.1033114,
+    timeBackend = 0.0108935,
+    timeSimCode = 0.002373,
+    timeTemplates = 0.009676,
+    timeCompile = 3.1289066,
+    timeSimulation = 1.4853635,
+    timeTotal = 4.7409437
+end SimulationResult;
+"Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts.
+"</pre>
+</body>
+</html>

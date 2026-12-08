@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.Heat_Conductor_Nodal_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    // NOTE: In JavaScript string literals, a single backslash starts an escape.
+    // MathJax expects the *literal* delimiters "\(" and "\)", so we must
+    // emit "\\(" and "\\)" here.
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.Heat_Conductor_Nodal_Test — Test Report</h1>
+  <p>Generated: 2026-04-23T13:55:50</p>
+  <p>Status: <span class='status-pass'>PASS</span></p>
+
+  <h2>Test Description</h2>
+  <p>A discretized nodal conduction model with constant thermal conductivity between fixed hot and cold boundaries. This is the simplest possible distributed one-dimensional conduction benchmark: a chain of identical linear segments that should reproduce the same total heat flow as the closed-form constant-k bar equation.</p>
+
+  <h2>Mathematical Model</h2>
+  <p>\[Q = \frac{kA}{L}(T_{hot}-T_{cold})\]</p>
+
+  <h2>Reference</h2>
+  <p>The reference is the closed-form constant-k conduction result Q = (kA/L)·(T_hot − T_cold), which the nodal chain should reproduce at steady state.</p>
+<details>
+<summary>Python reference calculation code</summary>
+<p><em>Source: tools\component_tests\test_Heat_Conductor_Nodal.py</em></p>
+<pre><code>"""Component-level test for CryogenicHeatExchange.Heat_Conductor_Nodal."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+_THIS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(_THIS_DIR))  # allow importing component_test_utils
+
+# Keep the same repo-root discovery convention as the other test_*.py scripts.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    sys.path.insert(0, str(_SRC_DIR))
+
+from component_test_utils import compare, write_html_report  # noqa: E402
+from modelica_reviewer import config, omc  # noqa: E402
+from modelica_reviewer.cleanup import clean_openmodelica_artifacts  # noqa: E402
+from modelica_reviewer.result_csv import parse_final_values  # noqa: E402
+
+
+def main() -&gt; int:
+    test_model = "CryogenicHeatExchange.tests.Heat_Conductor_Nodal_Test"
+
+    # Must match defaults in Heat_Conductor_Nodal_Test.mo
+    cross_section_area = 2e-5
+    length = 0.01
+    k = 10.0
+    T_hot = 300.0
+    T_cold = 100.0
+
+    omc_output, csv_path = omc.simulate_modelica_model_by_name_csv(
+        test_model,
+        file_name_prefix="Heat_Conductor_Nodal_Test",
+    )
+
+    vals = parse_final_values(csv_path, ["Q_sim"]).values
+
+    Q_ref = (k * cross_section_area / length) * (T_hot - T_cold)
+
+    abs_tol = 1e-8
+    rel_tol = 1e-6
+    comparisons = (
+        compare("Q (W)", Q_ref, vals["Q_sim"], abs_tol=abs_tol, rel_tol=rel_tol),
+    )
+
+    report_path = os.path.join(
+        config.MODELICA_DIR,
+        "tests",
+        "reports",
+        "Heat_Conductor_Nodal_Test.html",
+    )
+
+    write_html_report(
+        report_path,
+        model_name=test_model,
+        params={
+            "cross_section_area (m^2)": cross_section_area,
+            "length (m)": length,
+            "k (W/m/K)": k,
+            "T_hot (K)": T_hot,
+            "T_cold (K)": T_cold,
+            "abs_tol": abs_tol,
+            "rel_tol": rel_tol,
+        },
+        comparisons=comparisons,
+        omc_output=omc_output,
+        mathjax_blocks=[r"Q = \frac{kA}{L}(T_{hot}-T_{cold})"],
+    )
+
+    clean_openmodelica_artifacts(config.MODELICA_DIR, recursive=True, dry_run=False)
+
+    all_passed = all(c.passed for c in comparisons)
+    print(f"Report written: {report_path}")
+    for c in comparisons:
+        print(
+            f"{c.name}: analytic={c.analytic:.12g} sim={c.simulation:.12g} "
+            f"abs_err={c.abs_err:.3g} rel_err={c.rel_err:.3g} -&gt; {'OK' if c.passed else 'FAIL'}"
+        )
+    return 0 if all_passed else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())</code></pre>
+</details>
+
+  <h2>Input Test Parameters</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>cross_section_area (m^2)</td><td style='text-align:right'>2e-05</td></tr>
+<tr><td>length (m)</td><td style='text-align:right'>0.01</td></tr>
+<tr><td>k (W/m/K)</td><td style='text-align:right'>10</td></tr>
+<tr><td>T_hot (K)</td><td style='text-align:right'>300</td></tr>
+<tr><td>T_cold (K)</td><td style='text-align:right'>100</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Results Comparison (Python reference vs OpenModelica)</h2>
+  
+  <p><strong>Comparison tolerances:</strong> abs_tol = 1e-08, rel_tol = 1e-06</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Reference</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Q (W)</td><td style='text-align:right'>4</td><td style='text-align:right'>3.99999999978</td><td style='text-align:right'>-2.22826201934e-10</td><td style='text-align:right'>-5.57065504836e-11</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>true
+"d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange"
+true
+record SimulationResult
+    resultFile = "d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Heat_Conductor_Nodal_Test_res.csv",
+    simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-8, method = 'dassl', fileNamePrefix = 'Heat_Conductor_Nodal_Test', options = '', outputFormat = 'csv', variableFilter = '.*', cflags = '', simflags = ''",
+    messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+    timeFrontend = 0.0817163,
+    timeBackend = 0.0305757,
+    timeSimCode = 0.0060288,
+    timeTemplates = 0.0219263,
+    timeCompile = 3.0826321,
+    timeSimulation = 1.4147185,
+    timeTotal = 4.6383318
+end SimulationResult;
+"Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts.
+Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+"</pre>
+</body>
+</html>

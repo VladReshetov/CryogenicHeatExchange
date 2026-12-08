@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.Cryomech_PT60_CP103_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    // NOTE: In JavaScript string literals, a single backslash starts an escape.
+    // MathJax expects the *literal* delimiters "\(" and "\)", so we must
+    // emit "\\(" and "\\)" here.
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.Cryomech_PT60_CP103_Test — Test Report</h1>
+  <p>Generated: 2026-09-14T14:14:56</p>
+  <p>Status: <span class='status-pass'>PASS</span></p>
+
+  
+  <h2>Test Description</h2>
+  <p>Fixed-temperature thermal baths sample the Cryomech PT60 with CP103 compressor at representative points on both the 50 Hz and 60 Hz manufacturer curves, including their certified 80 K capacities. Additional 100 K cases verify the documented engineering extrapolation that scales the Cryomech PT90 curve shape to the selected PT60 capacity at 80 K, while a disabled case verifies zero heat flow.</p>
+
+
+  <h2>Mathematical Model</h2>
+  <p>\[Q_{PT60}(T>80\,K)=Q_{PT60}(80\,K)\frac{Q_{PT90}(T)}{Q_{PT90}(80\,K)}\]</p>
+
+  
+  <h2>Reference</h2>
+  <p>The 33–80 K reference values are digitized points from the July 28, 2025 PT60/CP103 manufacturer capacity curves. Values above 80 K independently apply the documented PT90 curve ratio to the certified PT60 capacity at 80 K.</p>
+<details>
+<summary>Python reference calculation code</summary>
+<p><em>Source: tools\component_tests\test_Cryomech_PT60_CP103.py</em></p>
+<pre><code>"""Component-level verification for CryogenicHeatExchange.Cryomech_PT60_CP103."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    sys.path.insert(0, str(_SRC_DIR))
+
+from modelica_reviewer import config, omc  # noqa: E402
+from modelica_reviewer.cleanup import clean_openmodelica_artifacts  # noqa: E402
+from modelica_reviewer.result_csv import parse_final_values  # noqa: E402
+from component_test_utils import compare, write_html_report  # noqa: E402
+
+
+def q_pt90(temperature: float) -&gt; float:
+    x = (32.0001, 50.0, 60.0, 70.0, 80.0, 150.0, 200.0, 250.0, 293.15, 320.0)
+    y = (0.0, 48.0, 65.0, 77.0, 90.0, 104.0, 106.0, 107.0, 109.0, 110.0)
+    if temperature &lt;= x[0]:
+        return y[0]
+    if temperature &gt;= x[-1]:
+        return y[-1]
+    h = tuple(x[i + 1] - x[i] for i in range(len(x) - 1))
+    delta = tuple((y[i + 1] - y[i]) / h[i] for i in range(len(h)))
+    slopes = [0.0] * len(x)
+    slopes[0] = ((2.0 * h[0] + h[1]) * delta[0] - h[0] * delta[1]) / (h[0] + h[1])
+    slopes[-1] = ((2.0 * h[-1] + h[-2]) * delta[-1] - h[-1] * delta[-2]) / (h[-1] + h[-2])
+    for i in range(1, len(x) - 1):
+        if delta[i - 1] * delta[i] &gt; 0.0:
+            w1 = 2.0 * h[i] + h[i - 1]
+            w2 = h[i] + 2.0 * h[i - 1]
+            slopes[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i])
+    interval = next(i for i in range(len(h)) if temperature &lt;= x[i + 1])
+    s = (temperature - x[interval]) / h[interval]
+    return (
+        (2.0 * s**3 - 3.0 * s**2 + 1.0) * y[interval]
+        + (s**3 - 2.0 * s**2 + s) * h[interval] * slopes[interval]
+        + (-2.0 * s**3 + 3.0 * s**2) * y[interval + 1]
+        + (s**3 - s**2) * h[interval] * slopes[interval + 1]
+    )
+
+
+def main() -&gt; int:
+    test_model = "CryogenicHeatExchange.tests.Cryomech_PT60_CP103_Test"
+    omc_output, csv_path = omc.simulate_modelica_model_by_name_csv(
+        test_model,
+        file_name_prefix="Cryomech_PT60_CP103_Test",
+    )
+    names = [
+        "Q60_40",
+        "Q60_50",
+        "Q60_75",
+        "Q60_80",
+        "Q60_100",
+        "Q50_40",
+        "Q50_50",
+        "Q50_75",
+        "Q50_80",
+        "Q50_100",
+        "Q_off",
+    ]
+    values = parse_final_values(csv_path, names).values
+    q_pt90_80 = q_pt90(80.0)
+    references = {
+        "Q60_40": 14.0,
+        "Q60_50": 34.0,
+        "Q60_75": 56.57,
+        "Q60_80": 60.0,
+        "Q60_100": 60.0 * q_pt90(100.0) / q_pt90_80,
+        "Q50_40": 10.0,
+        "Q50_50": 24.0,
+        "Q50_75": 46.02,
+        "Q50_80": 50.0,
+        "Q50_100": 50.0 * q_pt90(100.0) / q_pt90_80,
+        "Q_off": 0.0,
+    }
+    comparisons = tuple(
+        compare(f"{name} (W)", references[name], values[name], abs_tol=1e-7, rel_tol=1e-8)
+        for name in names
+    )
+    report_path = os.path.join(
+        config.MODELICA_DIR,
+        "tests",
+        "reports",
+        "Cryomech_PT60_CP103_Test.html",
+    )
+    write_html_report(
+        report_path,
+        model_name=test_model,
+        params={"manufacturer_curve_max_temperature (K)": 80.0},
+        comparisons=comparisons,
+        omc_output=omc_output,
+        mathjax_blocks=[
+            r"Q_{PT60}(T&gt;80\,K)=Q_{PT60}(80\,K)\frac{Q_{PT90}(T)}{Q_{PT90}(80\,K)}",
+        ],
+    )
+    clean_openmodelica_artifacts(config.MODELICA_DIR, recursive=True, dry_run=False)
+    for comparison in comparisons:
+        print(
+            f"{comparison.name}: analytic={comparison.analytic:.12g} "
+            f"sim={comparison.simulation:.12g} abs_err={comparison.abs_err:.3g} "
+            f"rel_err={comparison.rel_err:.3g} -&gt; {'OK' if comparison.passed else 'FAIL'}"
+        )
+    print(f"Report written: {report_path}")
+    return 0 if all(comparison.passed for comparison in comparisons) else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())</code></pre>
+</details>
+
+
+  
+
+  <h2>Input Test Parameters</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>manufacturer_curve_max_temperature (K)</td><td style='text-align:right'>80</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Results Comparison (Python reference vs OpenModelica)</h2>
+  
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Reference</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Q60_40 (W)</td><td style='text-align:right'>14</td><td style='text-align:right'>14</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q60_50 (W)</td><td style='text-align:right'>34</td><td style='text-align:right'>34</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q60_75 (W)</td><td style='text-align:right'>56.57</td><td style='text-align:right'>56.57</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q60_80 (W)</td><td style='text-align:right'>60</td><td style='text-align:right'>60</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q60_100 (W)</td><td style='text-align:right'>64.5630987089</td><td style='text-align:right'>64.5630987089</td><td style='text-align:right'>1.42108547152e-14</td><td style='text-align:right'>2.20108002859e-16</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q50_40 (W)</td><td style='text-align:right'>10</td><td style='text-align:right'>10</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q50_50 (W)</td><td style='text-align:right'>24</td><td style='text-align:right'>24</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q50_75 (W)</td><td style='text-align:right'>46.02</td><td style='text-align:right'>46.02</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q50_80 (W)</td><td style='text-align:right'>50</td><td style='text-align:right'>50</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q50_100 (W)</td><td style='text-align:right'>53.8025822574</td><td style='text-align:right'>53.8025822574</td><td style='text-align:right'>1.42108547152e-14</td><td style='text-align:right'>2.64129603431e-16</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q_off (W)</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>true
+true
+record SimulationResult
+    resultFile = "C:/Users/RESHET~1/AppData/Local/Temp/modelica-reviewer-Cryomech_PT60_CP103_Test-eel26ivz/Cryomech_PT60_CP103_Test_res.csv",
+    simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-8, method = 'dassl', fileNamePrefix = 'Cryomech_PT60_CP103_Test', options = '', outputFormat = 'csv', variableFilter = '.*', cflags = '', simflags = ''",
+    messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+    timeFrontend = 0.0931536,
+    timeBackend = 0.0918422,
+    timeSimCode = 0.0406074,
+    timeTemplates = 0.0473991,
+    timeCompile = 3.0811324,
+    timeSimulation = 1.2196987,
+    timeTotal = 4.5742221
+end SimulationResult;
+""</pre>
+
+</body>
+</html>

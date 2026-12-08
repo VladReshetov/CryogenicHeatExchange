@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.Cryotel_GT_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    // NOTE: In JavaScript string literals, a single backslash starts an escape.
+    // MathJax expects the *literal* delimiters "\(" and "\)", so we must
+    // emit "\\(" and "\\)" here.
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.Cryotel_GT_Test — Test Report</h1>
+  <p>Generated: 2026-04-23T13:53:59</p>
+  <p>Status: <span class='status-unverified'>UNVERIFIED</span></p>
+
+  <h2>Test Description</h2>
+  <p>A fixed-temperature thermal bath is connected to the Cryotel GT cold-head port and the enable input is stepped ON after initialization. Physically, the test samples the cryocooler's fitted cooling-power map at a known cold-head temperature with minimal surrounding system dynamics. The report checks that the simulated heat extraction at the port matches an independent Python evaluation of the same performance fit.</p>
+
+  <h2>Mathematical Model</h2>
+
+  <h2>Reference</h2>
+  <p>The reference is a direct Python evaluation of the Cryotel GT fitted cooling-power curve at the prescribed cold-head temperature.</p>
+<details>
+<summary>Python reference calculation code</summary>
+<p><em>Source: tools\component_tests\test_CRYOTEL_GT.py</em></p>
+<pre><code>"""Component-level test for CryogenicHeatExchange.Cryotel_GT."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    sys.path.insert(0, str(_SRC_DIR))
+
+from modelica_reviewer import config, omc  # noqa: E402
+from modelica_reviewer.cleanup import clean_openmodelica_artifacts  # noqa: E402
+from modelica_reviewer.result_csv import parse_final_values  # noqa: E402
+from component_test_utils import compare, write_html_report  # noqa: E402
+
+
+def q_cryotel_gt(T: float) -&gt; float:
+    # Must match Cryotel_GT.mo defaults.
+    T_shutdown = 320.0
+    T_minCurve = 37.5
+    Q_coolingHighT = 20.0
+
+    a6 = -3.45405316397915e-12
+    a5 = 3.25659006659186e-9
+    a4 = -1.22193653902546e-6
+    a3 = 2.30264128692295e-4
+    a2 = -2.35072748195463e-2
+    a1 = 1.57694293491676
+    a0 = -36.1308456851331
+
+    # Horner
+    q_poly = ((((((a6 * T + a5) * T + a4) * T + a3) * T + a2) * T + a1) * T + a0)
+    if T &gt; T_shutdown:
+        return Q_coolingHighT
+    if T &gt;= T_minCurve:
+        return max(0.0, min(Q_coolingHighT, q_poly))
+    return 0.0
+
+
+def main() -&gt; int:
+    test_model = "CryogenicHeatExchange.tests.Cryotel_GT_Test"
+    T_test = 150.0
+
+    omc_output, csv_path = omc.simulate_modelica_model_by_name_csv(
+        test_model,
+        file_name_prefix="Cryotel_GT_Test",
+    )
+
+    vals = parse_final_values(csv_path, ["Q_sim"]).values
+    Q_ref = q_cryotel_gt(T_test)
+
+    abs_tol = 1e-8
+    rel_tol = 1e-8
+    comparisons = (
+        compare("Q (W)", Q_ref, vals["Q_sim"], abs_tol=abs_tol, rel_tol=rel_tol),
+    )
+
+    report_path = os.path.join(config.MODELICA_DIR, "tests", "reports", "Cryotel_GT_Test.html")
+    write_html_report(
+        report_path,
+        model_name=test_model,
+        params={
+            "T_test (K)": T_test,
+            "Q_ref (W)": Q_ref,
+            "abs_tol": abs_tol,
+            "rel_tol": rel_tol,
+        },
+        comparisons=comparisons,
+        omc_output=omc_output,
+    )
+
+    clean_openmodelica_artifacts(config.MODELICA_DIR, recursive=True, dry_run=False)
+
+    all_passed = all(c.passed for c in comparisons)
+    print(f"Report written: {report_path}")
+    for c in comparisons:
+        print(
+            f"{c.name}: analytic={c.analytic:.12g} sim={c.simulation:.12g} "
+            f"abs_err={c.abs_err:.3g} rel_err={c.rel_err:.3g} -&gt; {'OK' if c.passed else 'FAIL'}"
+        )
+    return 0 if all_passed else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())</code></pre>
+</details>
+
+  <h2>Input Test Parameters</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>T_test (K)</td><td style='text-align:right'>150</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Results Comparison (Python reference vs OpenModelica)</h2>
+  
+  <p><strong>Comparison tolerances:</strong> abs_tol = 1e-08, rel_tol = 1e-08</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Reference</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Q (W)</td><td style='text-align:right'>20</td><td style='text-align:right'>20</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>true
+"d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange"
+true
+record SimulationResult
+    resultFile = "",
+    simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-8, method = 'dassl', fileNamePrefix = 'Cryotel_GT_Test', options = '', outputFormat = 'csv', variableFilter = '.*', cflags = '', simflags = ''",
+    messages = "Simulation execution failed for model: CryogenicHeatExchange.tests.Cryotel_GT_Test
+LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_ASSERT        | info    | [d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/tests/Cryotel_GT_Test.mo:31:3-32:60:writable]
+|                 | |       | The following assertion has been violated at time 0.500000
+|                 | |       | ((noEvent(time < 0.5) or noEvent(abs(Q_sim) < 1e-9))) --> \"Cryotel_GT_Test: Expected Q_sim = 0 before enabling.\"
+LOG_ASSERT        | info    | [d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/tests/Cryotel_GT_Test.mo:31:3-32:60:writable]
+|                 | |       | The following assertion has been violated at time 0.500000
+|                 | |       | ((noEvent(time < 0.5) or noEvent(abs(Q_sim) < 1e-9))) --> \"Cryotel_GT_Test: Expected Q_sim = 0 before enabling.\"
+LOG_ASSERT        | info    | Found event, previous asserts are ignored.
+LOG_ASSERT        | info    | [d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/tests/Cryotel_GT_Test.mo:31:3-32:60:writable]
+|                 | |       | The following assertion has been violated at time 0.502000
+|                 | |       | ((noEvent(time < 0.5) or noEvent(abs(Q_sim) < 1e-9))) --> \"Cryotel_GT_Test: Expected Q_sim = 0 before enabling.\"
+LOG_ASSERT        | error   | No event found, but assert was triggered. Throwing now!
+",
+    timeFrontend = 0.0838958,
+    timeBackend = 0.0078633,
+    timeSimCode = 0.0015564,
+    timeTemplates = 0.0139839,
+    timeCompile = 5.9050828,
+    timeSimulation = 1.2890828,
+    timeTotal = 7.301873
+end SimulationResult;
+""</pre>
+</body>
+</html>

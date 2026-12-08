@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.Coolcat_2_NW_MLI_Network_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    // NOTE: In JavaScript string literals, a single backslash starts an escape.
+    // MathJax expects the *literal* delimiters "\(" and "\)", so we must
+    // emit "\\(" and "\\)" here.
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.Coolcat_2_NW_MLI_Network_Test — Test Report</h1>
+  <p>Generated: 2026-05-25T11:44:53</p>
+  <p>Status: <span class='status-pass'>PASS</span></p>
+
+  <h2>Test Description</h2>
+  <p>Coolcat 2 NW spacered MLI represented as a one-dimensional stack of foil layers between a hot boundary and a cold boundary. Adjacent layers are coupled by identical gaps, each modeled as a parallel combination of radiation exchange between gray surfaces and spacer conduction through an effective gap conductance, so the overall heat leak emerges from a nonlinear distributed network rather than a single algebraic formula. The Modelica test ramps the boundaries from a common initial temperature to avoid fragile initialization and then runs long enough for the internal foil heat capacities to settle near steady state before comparison with vendor performance points.</p>
+
+  <h2>Mathematical Model</h2>
+  <p>\[Q = G(T_{mean})\Delta T + Gr(T_{mean})\,\sigma\,(T_{in}^4-T_{out}^4)\ \text{(per link)}\]</p>
+<p>\[\varepsilon(T)=a+bT+cT^2\]</p>
+<p>\[dg_{base}(T)=dg_k\,T^{dg_m},\quad dg(T)=n\,dg_{base}(T)\]</p>
+
+  <h2>Reference</h2>
+  <p>The reference is computed by solving the nonlinear one-dimensional foil-stack network in Python using the same radiation and spacer-conduction link physics that define each Modelica gap.</p>
+<details>
+<summary>Python reference calculation code</summary>
+<p><em>Source: tools\component_tests\test_Coolcat_2_NW_MLI_Network.py</em></p>
+<pre><code>"""Component-level test for CryogenicHeatExchange.Coolcat_2_NW_MLI_Network.
+
+This test validates the MLI *network* model against the manufacturer performance
+points for Coolcat 2 NW.
+
+Model structure:
+  - n foil layers (thermal nodes)
+  - (n-1) identical *gaps* in series
+  - each gap is modeled as parallel:
+      * spacer conduction: dg(T_mean)*A*(T_in - T_out)
+      * radiation:         Gr(T_mean)*sigma*(T_in^4 - T_out^4)
+
+where properties are evaluated at the adjacent-layer mean temperature
+T_mean = (T_in + T_out)/2.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+_THIS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(_THIS_DIR))
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    sys.path.insert(0, str(_SRC_DIR))
+
+from component_test_utils import (  # noqa: E402
+    Comparison,
+    TempDepRadCondSegment,
+    compare,
+    solve_series_heat_flow,
+    write_html_report,
+)
+from modelica_reviewer import config, omc  # noqa: E402
+from modelica_reviewer.cleanup import clean_openmodelica_artifacts  # noqa: E402
+from modelica_reviewer.result_csv import parse_final_values  # noqa: E402
+
+
+def main() -&gt; int:
+    test_model = "CryogenicHeatExchange.tests.Coolcat_2_NW_MLI_Network_Test"
+
+    # ------------------------------------------------------------------
+    # Calibration parameters (must match Modelica defaults)
+    # ------------------------------------------------------------------
+    SurfaceArea = 1.0
+    sigma = 5.670374419184431e-8
+
+    # emissivity(T) polynomial (user-provided)
+    eps_a = 0.012
+    eps_b = 4.5e-5
+    eps_c = 7.0e-8
+
+    # dg_base(T) power-law coefficients (fitted)
+    dg_k = 1.5164793257680264e-6
+    dg_m = 1.3233333333333333
+
+    # Manufacturer points (interpreted as heat flux W/m^2; we use A=1 so W == W/m^2)
+    vendor_points = [
+        (10, 300.0, 77.0, 1.00),
+        (20, 300.0, 77.0, 0.75),
+        (30, 300.0, 77.0, 0.60),
+        (40, 300.0, 77.0, 0.55),
+        (10, 77.0, 4.0, 0.02),
+    ]
+
+    # Emissivity approximation check (requested): confirm eps(T)=a+bT+cT^2
+    # produces the expected values at common reference temperatures.
+    def emissivity_at(T: float) -&gt; float:
+        return min(0.999999, max(1e-6, eps_a + eps_b * T + eps_c * T * T))
+
+    abs_tol = 1e-6
+    rel_tol = 0.10
+
+    def compare_upper_bound(
+        name: str,
+        *,
+        bound: float,
+        value: float,
+        abs_tol: float,
+        rel_tol: float,
+    ) -&gt; Comparison:
+        """Pass if value &lt;= bound within tolerance."""
+
+        allowed = bound + abs_tol + rel_tol * max(abs(bound), 1e-12)
+        passed = value &lt;= allowed
+        # We encode the "error" as the positive exceedance beyond the bound.
+        exceed = max(0.0, value - bound)
+        denom = max(abs(bound), abs(value), 1e-12)
+        rel_err = exceed / denom
+        return Comparison(
+            name=name,
+            analytic=bound,
+            simulation=value,
+            abs_err=exceed,
+            rel_err=rel_err,
+            passed=passed,
+        )
+
+    comparisons = []
+    extra_rows = []
+
+    # ------------------------------------------------------------------
+    # Check the emissivity approximation at key temperatures (requested)
+    # ------------------------------------------------------------------
+    comparisons.extend(
+        [
+            compare(
+                "eps(300K) matches expected",
+                0.0318,
+                emissivity_at(300.0),
+                abs_tol=1e-10,
+                rel_tol=1e-9,
+            ),
+            compare(
+                "eps(77K) matches expected",
+                0.01588003,
+                emissivity_at(77.0),
+                abs_tol=1e-10,
+                rel_tol=1e-9,
+            ),
+            compare(
+                "eps(4K) matches expected",
+                0.01218112,
+                emissivity_at(4.0),
+                abs_tol=1e-10,
+                rel_tol=1e-9,
+            ),
+        ]
+    )
+
+    for n, T_hot, T_cold, q_target in vendor_points:
+        T_ref = 0.5 * (T_hot + T_cold)
+        # Reference solve: mirror the actual Modelica physics in variable-property mode.
+        segments = [
+            TempDepRadCondSegment(
+                A=SurfaceArea,
+                n_layers=n,
+                sigma=sigma,
+                eps_a=eps_a,
+                eps_b=eps_b,
+                eps_c=eps_c,
+                dg_k=dg_k,
+                dg_m=dg_m,
+                name=f"gap_{i}",
+            )
+            for i in range(n - 1)
+        ]
+        Q_ref = solve_series_heat_flow(segments, T_hot=T_hot, T_cold=T_cold)
+
+        # ------------------------------------------------------------------
+        # Simulate a per-case Modelica wrapper model.
+        #
+        # OpenModelica does not reliably support overriding *structural* parameters
+        # (like the number of layers "n" that determines array sizes) via -override.
+        # Therefore we generate a small temporary Modelica model with n baked in.
+        # ------------------------------------------------------------------
+
+        tmp_model_name = f"Coolcat_2_NW_MLI_Network_VendorCase_n{n}_{int(T_hot)}_{int(T_cold)}"
+        tmp_file_name = tmp_model_name + ".mo"
+        tmp_dir = Path(config.MODELICA_DIR) / "tests"
+        tmp_path = tmp_dir / tmp_file_name
+
+        T_init = 0.5 * (T_hot + T_cold)
+
+        # Longer runs are required for the internal foil heat capacities to settle,
+        # especially for low-temperature cases where the net heat flow is very small.
+        if T_hot &lt;= 100.0:
+            stop_time = 500000
+        else:
+            stop_time = 200000 if n &gt; 10 else 100000
+        interval = max(20.0, stop_time / 500)
+
+        tmp_model_src = f"""// Auto-generated by tools/component_tests/test_Coolcat_2_NW_MLI_Network.py
+within CryogenicHeatExchange.tests;
+
+model {tmp_model_name}
+  import Modelica.Units.SI;
+
+  parameter Integer n = {n};
+  parameter SI.Area SurfaceArea = {SurfaceArea};
+  parameter SI.Temperature T_hot = {T_hot};
+  parameter SI.Temperature T_cold = {T_cold};
+  parameter SI.Temperature T_init = {T_init};
+
+   CryogenicHeatExchange.Coolcat_2_NW_MLI_Network mli(
+     n = n,
+     SurfaceArea = SurfaceArea,
+     initial_temperature = T_init,
+     use_variable_properties = true);
+
+  Modelica.Blocks.Sources.Ramp hot_T(
+    height = T_hot - T_init,
+    duration = 0.5,
+    offset = T_init,
+    startTime = 0.5);
+
+  Modelica.Blocks.Sources.Ramp cold_T(
+    height = T_cold - T_init,
+    duration = 0.5,
+    offset = T_init,
+    startTime = 0.5);
+
+  Modelica.Thermal.HeatTransfer.Sources.PrescribedTemperature hotSide;
+  Modelica.Thermal.HeatTransfer.Sources.PrescribedTemperature coldSide;
+
+  output SI.HeatFlowRate Q_sim = mli.port_a.Q_flow;
+
+equation
+  connect(hot_T.y, hotSide.T);
+  connect(cold_T.y, coldSide.T);
+  connect(hotSide.port, mli.port_a);
+  connect(mli.port_b, coldSide.port);
+
+  assert(time &lt; 1.5 or noEvent(Q_sim &gt; 0),
+    \"{tmp_model_name}: Expected positive heat flow after ramp.\",
+    AssertionLevel.warning);
+
+  annotation(experiment(StartTime = 0, StopTime = {stop_time}, Tolerance = 1e-6, Interval = {interval}));
+end {tmp_model_name};
+"""
+
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp_path.write_text(tmp_model_src, encoding="utf-8")
+
+        try:
+            omc_output, csv_path = omc.simulate_modelica_model_by_name_csv(
+                f"CryogenicHeatExchange.tests.{tmp_model_name}",
+                extra_load_files=[str(tmp_path)],
+                file_name_prefix=tmp_model_name,
+                simflags="-emit_protected",
+            )
+            vals = parse_final_values(csv_path, ["Q_sim"]).values
+        finally:
+            # Keep the repo clean: remove the generated Modelica file.
+            try:
+                tmp_path.unlink(missing_ok=True)  # py&gt;=3.8
+            except TypeError:
+                # Python &lt; 3.8 compatibility (shouldn't be needed, but harmless).
+                if tmp_path.exists():
+                    tmp_path.unlink()
+
+        # Compare model vs reference solve (sanity) AND vs vendor (performance)
+        comparisons.append(
+            compare(
+                f"Q_sim vs Q_ref (n={n}, {T_hot}-&gt;{T_cold}K)",
+                Q_ref,
+                vals["Q_sim"],
+                abs_tol=abs_tol,
+                rel_tol=2e-2,
+            )
+        )
+        # Datasheets often present these numbers as "better than" / upper bounds.
+        # We therefore treat the vendor values as an upper limit.
+        comparisons.append(
+            compare_upper_bound(
+                f"Q_ref &lt;= vendor (n={n}, {T_hot}-&gt;{T_cold}K)",
+                bound=q_target,
+                value=Q_ref,
+                abs_tol=5e-3,
+                rel_tol=rel_tol,
+            )
+        )
+
+        extra_rows.append(
+            {
+                "n": n,
+                "T_hot": T_hot,
+                "T_cold": T_cold,
+                "T_ref": T_ref,
+                "eps(T_ref)": emissivity_at(T_ref),
+                "Q_vendor": q_target,
+                "Q_ref": Q_ref,
+                "Q_sim": vals["Q_sim"],
+            }
+        )
+
+    report_path = os.path.join(
+        config.MODELICA_DIR, "tests", "reports", "Coolcat_2_NW_MLI_Network_Test.html"
+    )
+    write_html_report(
+        report_path,
+        model_name=test_model,
+        test_description=(
+            "Coolcat 2 NW spacered MLI is represented as a 1D stack of n foil layers (thermal nodes) between a hot boundary and a cold boundary. "
+            "Adjacent layers are coupled by (n−1) identical gaps, each modeled as a parallel combination of: "
+            "(1) radiation exchange between two equal-area gray surfaces (using Gr = A·ε/(2−ε) with view factor ≈ 1), and "
+            "(2) spacer conduction represented by an effective heat-transfer coefficient dg(T_mean) [W/(m²·K)] multiplied by the area. "
+            "Both ε(T_mean) and dg(T_mean) are evaluated at the mean temperature of each adjacent layer pair, T_mean=(T_in+T_out)/2, making the model nonlinear. "
+            "The Modelica test drives the boundary temperatures using Ramp sources (starting from a common initial temperature) to avoid fragile initialization, "
+            "then runs long enough for the internal foil heat capacities to reach steady state. "
+            "The vendor performance table is evaluated at several (T_hot, T_cold, n) points; because the datasheet uses ‘&gt;’ notation, the values are treated as upper bounds (Q_model ≤ Q_vendor)."
+        ),
+        params={
+            "SurfaceArea (m^2)": SurfaceArea,
+            "eps_a": eps_a,
+            "eps_b": eps_b,
+            "eps_c": eps_c,
+            "dg_k": dg_k,
+            "dg_m": dg_m,
+            "eps(300K)": emissivity_at(300.0),
+            "eps(77K)": emissivity_at(77.0),
+            "eps(4K)": emissivity_at(4.0),
+            "abs_tol": abs_tol,
+            "rel_tol(vendor)": rel_tol,
+        },
+        comparisons=tuple(comparisons),
+        omc_output=omc_output,
+        mathjax_blocks=[
+            r"Q = G(T_{mean})\Delta T + Gr(T_{mean})\,\sigma\,(T_{in}^4-T_{out}^4)\ \text{(per link)}",
+            r"\varepsilon(T)=a+bT+cT^2",
+            r"dg_{base}(T)=dg_k\,T^{dg_m},\quad dg(T)=n\,dg_{base}(T)",
+        ],
+        extra_html=(
+            "&lt;h2&gt;Manufacturer performance points&lt;/h2&gt;"
+            "&lt;p&gt;We interpret the datasheet values as heat flux (W/m^2). "
+            "This test uses SurfaceArea=1 m^2, so Q [W] equals heat flux [W/m^2].&lt;/p&gt;"
+            "&lt;p&gt;&lt;b&gt;Vendor points:&lt;/b&gt; &lt;code&gt;" + str(vendor_points) + "&lt;/code&gt;&lt;/p&gt;"
+            "&lt;h3&gt;Computed per-point parameters&lt;/h3&gt;"
+            "&lt;pre&gt;"
+            + "\n".join(str(r) for r in extra_rows)
+            + "&lt;/pre&gt;"
+        ),
+    )
+
+    clean_openmodelica_artifacts(config.MODELICA_DIR, recursive=True, dry_run=False)
+
+    all_passed = all(c.passed for c in comparisons)
+    print(f"Report written: {report_path}")
+    for c in comparisons:
+        print(
+            f"{c.name}: analytic={c.analytic:.12g} sim={c.simulation:.12g} "
+            f"abs_err={c.abs_err:.3g} rel_err={c.rel_err:.3g} -&gt; {'OK' if c.passed else 'FAIL'}"
+        )
+    return 0 if all_passed else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())</code></pre>
+</details>
+
+  <h2>Manufacturer performance points</h2><p>We interpret the datasheet values as heat flux (W/m^2). This test uses SurfaceArea=1 m^2, so Q [W] equals heat flux [W/m^2].</p><p><b>Vendor points:</b> <code>[(10, 300.0, 77.0, 1.0), (20, 300.0, 77.0, 0.75), (30, 300.0, 77.0, 0.6), (40, 300.0, 77.0, 0.55), (10, 77.0, 4.0, 0.02)]</code></p><h3>Computed per-point parameters</h3><pre>{'n': 10, 'T_hot': 300.0, 'T_cold': 77.0, 'T_ref': 188.5, 'eps(T_ref)': 0.0229697575, 'Q_vendor': 1.0, 'Q_ref': 1.0884990772574383, 'Q_sim': 1.088499070881111}
+{'n': 20, 'T_hot': 300.0, 'T_cold': 77.0, 'T_ref': 188.5, 'eps(T_ref)': 0.0229697575, 'Q_vendor': 0.75, 'Q_ref': 0.7041267564491136, 'Q_sim': 0.7041267341365915}
+{'n': 30, 'T_hot': 300.0, 'T_cold': 77.0, 'T_ref': 188.5, 'eps(T_ref)': 0.0229697575, 'Q_vendor': 0.6, 'Q_ref': 0.5841142616227444, 'Q_sim': 0.5843917394508147}
+{'n': 40, 'T_hot': 300.0, 'T_cold': 77.0, 'T_ref': 188.5, 'eps(T_ref)': 0.0229697575, 'Q_vendor': 0.55, 'Q_ref': 0.5255779422750493, 'Q_sim': 0.5286483541187259}
+{'n': 10, 'T_hot': 77.0, 'T_cold': 4.0, 'T_ref': 40.5, 'eps(T_ref)': 0.0139373175, 'Q_vendor': 0.02, 'Q_ref': 0.019022290699379392, 'Q_sim': 0.01910686970780998}</pre>
+
+  <h2>Input Test Parameters</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>SurfaceArea (m^2)</td><td style='text-align:right'>1</td></tr>
+<tr><td>eps_a</td><td style='text-align:right'>0.012</td></tr>
+<tr><td>eps_b</td><td style='text-align:right'>4.5e-05</td></tr>
+<tr><td>eps_c</td><td style='text-align:right'>7e-08</td></tr>
+<tr><td>dg_k</td><td style='text-align:right'>1.51647932577e-06</td></tr>
+<tr><td>dg_m</td><td style='text-align:right'>1.32333333333</td></tr>
+<tr><td>eps(300K)</td><td style='text-align:right'>0.0318</td></tr>
+<tr><td>eps(77K)</td><td style='text-align:right'>0.01588003</td></tr>
+<tr><td>eps(4K)</td><td style='text-align:right'>0.01218112</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Results Comparison (Python reference vs OpenModelica)</h2>
+  
+  <p><strong>Comparison tolerances:</strong> abs_tol = 1e-06, rel_tol(vendor) = 0.1</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Reference</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>eps(300K) matches expected</td><td style='text-align:right'>0.0318</td><td style='text-align:right'>0.0318</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>eps(77K) matches expected</td><td style='text-align:right'>0.01588003</td><td style='text-align:right'>0.01588003</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>eps(4K) matches expected</td><td style='text-align:right'>0.01218112</td><td style='text-align:right'>0.01218112</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q_sim vs Q_ref (n=10, 300.0->77.0K)</td><td style='text-align:right'>1.08849907726</td><td style='text-align:right'>1.08849907088</td><td style='text-align:right'>-6.37632724398e-09</td><td style='text-align:right'>-5.85790780829e-09</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q_ref <= vendor (n=10, 300.0->77.0K)</td><td style='text-align:right'>1</td><td style='text-align:right'>1.08849907726</td><td style='text-align:right'>0.0884990772574</td><td style='text-align:right'>0.0813037687459</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q_sim vs Q_ref (n=20, 300.0->77.0K)</td><td style='text-align:right'>0.704126756449</td><td style='text-align:right'>0.704126734137</td><td style='text-align:right'>-2.23125220522e-08</td><td style='text-align:right'>-3.16882178498e-08</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q_ref <= vendor (n=20, 300.0->77.0K)</td><td style='text-align:right'>0.75</td><td style='text-align:right'>0.704126756449</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q_sim vs Q_ref (n=30, 300.0->77.0K)</td><td style='text-align:right'>0.584114261623</td><td style='text-align:right'>0.584391739451</td><td style='text-align:right'>0.00027747782807</td><td style='text-align:right'>0.000474814767798</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q_ref <= vendor (n=30, 300.0->77.0K)</td><td style='text-align:right'>0.6</td><td style='text-align:right'>0.584114261623</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q_sim vs Q_ref (n=40, 300.0->77.0K)</td><td style='text-align:right'>0.525577942275</td><td style='text-align:right'>0.528648354119</td><td style='text-align:right'>0.00307041184368</td><td style='text-align:right'>0.00580804199948</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q_ref <= vendor (n=40, 300.0->77.0K)</td><td style='text-align:right'>0.55</td><td style='text-align:right'>0.525577942275</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q_sim vs Q_ref (n=10, 77.0->4.0K)</td><td style='text-align:right'>0.0190222906994</td><td style='text-align:right'>0.0191068697078</td><td style='text-align:right'>8.45790084306e-05</td><td style='text-align:right'>0.00442662820881</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Q_ref <= vendor (n=10, 77.0->4.0K)</td><td style='text-align:right'>0.02</td><td style='text-align:right'>0.0190222906994</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>true
+"D:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange"
+true
+true
+record SimulationResult
+    resultFile = "D:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Coolcat_2_NW_MLI_Network_VendorCase_n10_77_4_res.csv",
+    simulationOptions = "startTime = 0.0, stopTime = 5e5, numberOfIntervals = 500, tolerance = 1e-6, method = 'dassl', fileNamePrefix = 'Coolcat_2_NW_MLI_Network_VendorCase_n10_77_4', options = '', outputFormat = 'csv', variableFilter = '.*', cflags = '', simflags = '-emit_protected'",
+    messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+    timeFrontend = 0.0512932,
+    timeBackend = 0.1117224,
+    timeSimCode = 0.0176882,
+    timeTemplates = 0.0313886,
+    timeCompile = 2.6823725,
+    timeSimulation = 1.3883256,
+    timeTotal = 4.2830993
+end SimulationResult;
+"Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts.
+Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+"</pre>
+</body>
+</html>

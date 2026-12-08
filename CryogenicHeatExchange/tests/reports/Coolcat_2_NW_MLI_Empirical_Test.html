@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.Coolcat_2_NW_MLI_Empirical_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    // NOTE: In JavaScript string literals, a single backslash starts an escape.
+    // MathJax expects the *literal* delimiters "\(" and "\)", so we must
+    // emit "\\(" and "\\)" here.
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.Coolcat_2_NW_MLI_Empirical_Test — Test Report</h1>
+  <p>Generated: 2026-05-25T11:44:07</p>
+  <p>Status: <span class='status-pass'>PASS</span></p>
+
+  <h2>Test Description</h2>
+  <p>Coolcat 2 NW multilayer insulation represented by an empirical manufacturer-style heat-flux correlation between a hot boundary and a cold boundary. The datasheet values are interpreted as heat flux in W/m², and the test chooses SurfaceArea = 1 m² so that the reported heat flow in watts is numerically equal to heat flux. Because the component is purely algebraic, each manufacturer point is evaluated in steady state with fixed-temperature boundaries, and the report compares both Modelica-vs-Python correlation agreement and correlation-vs-vendor agreement.</p>
+
+  <h2>Mathematical Model</h2>
+  <p>\[q = c_{cond}\,\frac{(\Delta T)^2}{(n+1)^{\alpha}} + c_{rad}\,\frac{T_{hot}^{p}-T_{cold}^{p}}{n^{\beta}}\]</p>
+<p>\[Q = q\,A\]</p>
+
+  <h2>Reference</h2>
+  <p>The reference is the direct Python re-evaluation of the same empirical Coolcat heat-flux correlation used by the Modelica component, followed by comparison with the vendor calibration points.</p>
+<details>
+<summary>Python reference calculation code</summary>
+<p><em>Source: tools\component_tests\test_Coolcat_2_NW_MLI_Empirical.py</em></p>
+<pre><code>"""Component-level test for CryogenicHeatExchange.Coolcat_2_NW_MLI_Empirical.
+
+This test validates the empirical (legacy-style) Coolcat 2 NW MLI correlation
+against the manufacturer performance points.
+
+We interpret the datasheet values as heat flux (W/m^2). This test uses
+SurfaceArea=1 m^2, so Q [W] equals heat flux [W/m^2].
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import sys
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    sys.path.insert(0, str(_SRC_DIR))
+
+from component_test_utils import Comparison, compare, write_html_report  # noqa: E402
+from modelica_reviewer import config, omc  # noqa: E402
+from modelica_reviewer.cleanup import clean_openmodelica_artifacts  # noqa: E402
+from modelica_reviewer.result_csv import parse_final_values  # noqa: E402
+
+
+def _svg_line_plot(
+    *,
+    x: list[float],
+    y: list[float],
+    width: int = 820,
+    height: int = 320,
+    x_label: str,
+    y_label: str,
+    title: str,
+) -&gt; str:
+    """Return a self-contained SVG line plot as an HTML string.
+
+    We intentionally avoid external plotting dependencies (matplotlib, etc.).
+    """
+
+    assert len(x) == len(y)
+    if not x:
+        return "&lt;p&gt;(plot unavailable)&lt;/p&gt;"
+
+    pad_l, pad_r, pad_t, pad_b = 70, 20, 40, 55
+    plot_w = max(10, width - pad_l - pad_r)
+    plot_h = max(10, height - pad_t - pad_b)
+
+    x_min, x_max = min(x), max(x)
+    y_min = 0.0
+    y_max = max(y)
+    if y_max &lt;= 0:
+        y_max = 1.0
+
+    def sx(xv: float) -&gt; float:
+        if x_max == x_min:
+            return pad_l
+        return pad_l + (xv - x_min) * plot_w / (x_max - x_min)
+
+    def sy(yv: float) -&gt; float:
+        return pad_t + (y_max - yv) * plot_h / (y_max - y_min)
+
+    pts = " ".join(f"{sx(xi):.2f},{sy(yi):.2f}" for xi, yi in zip(x, y))
+
+    # ticks
+    x_ticks = 6
+    y_ticks = 5
+    x_tick_lines = []
+    x_tick_labels = []
+    for i in range(x_ticks + 1):
+        xv = x_min + (x_max - x_min) * i / x_ticks
+        px = sx(xv)
+        x_tick_lines.append(
+            f"&lt;line x1='{px:.2f}' y1='{pad_t + plot_h:.2f}' x2='{px:.2f}' y2='{pad_t + plot_h + 6:.2f}' stroke='#333' stroke-width='1'/&gt;"
+        )
+        x_tick_labels.append(
+            f"&lt;text x='{px:.2f}' y='{pad_t + plot_h + 22:.2f}' text-anchor='middle' font-size='12' fill='#333'&gt;{xv:.0f}&lt;/text&gt;"
+        )
+
+    y_tick_lines = []
+    y_tick_labels = []
+    for i in range(y_ticks + 1):
+        yv = y_min + (y_max - y_min) * i / y_ticks
+        py = sy(yv)
+        y_tick_lines.append(
+            f"&lt;line x1='{pad_l - 6:.2f}' y1='{py:.2f}' x2='{pad_l:.2f}' y2='{py:.2f}' stroke='#333' stroke-width='1'/&gt;"
+        )
+        y_tick_labels.append(
+            f"&lt;text x='{pad_l - 10:.2f}' y='{py + 4:.2f}' text-anchor='end' font-size='12' fill='#333'&gt;{yv:.3g}&lt;/text&gt;"
+        )
+
+    svg = f"""
+&lt;svg width='{width}' height='{height}' viewBox='0 0 {width} {height}' xmlns='http://www.w3.org/2000/svg'&gt;
+  &lt;rect x='0' y='0' width='{width}' height='{height}' fill='white' /&gt;
+
+  &lt;text x='{width/2:.2f}' y='22' text-anchor='middle' font-size='14' font-weight='600' fill='#111'&gt;{title}&lt;/text&gt;
+
+  &lt;!-- axes --&gt;
+  &lt;line x1='{pad_l}' y1='{pad_t}' x2='{pad_l}' y2='{pad_t + plot_h}' stroke='#333' stroke-width='1.5' /&gt;
+  &lt;line x1='{pad_l}' y1='{pad_t + plot_h}' x2='{pad_l + plot_w}' y2='{pad_t + plot_h}' stroke='#333' stroke-width='1.5' /&gt;
+
+  &lt;!-- ticks --&gt;
+  {''.join(x_tick_lines)}
+  {''.join(x_tick_labels)}
+  {''.join(y_tick_lines)}
+  {''.join(y_tick_labels)}
+
+  &lt;!-- labels --&gt;
+  &lt;text x='{width/2:.2f}' y='{height - 14}' text-anchor='middle' font-size='13' fill='#111'&gt;{x_label}&lt;/text&gt;
+  &lt;text x='18' y='{height/2:.2f}' text-anchor='middle' font-size='13' fill='#111' transform='rotate(-90 18 {height/2:.2f})'&gt;{y_label}&lt;/text&gt;
+
+  &lt;!-- data --&gt;
+  &lt;polyline fill='none' stroke='#1f77b4' stroke-width='2' points='{pts}' /&gt;
+&lt;/svg&gt;
+"""
+    return svg.strip()
+
+
+def main() -&gt; int:
+    test_model = "CryogenicHeatExchange.tests.Coolcat_2_NW_MLI_Empirical_Test"
+
+    # ------------------------------------------------------------------
+    # Calibration parameters (must match Modelica defaults)
+    # ------------------------------------------------------------------
+    SurfaceArea = 1.0
+
+    # Must match Coolcat_2_NW_MLI_Empirical.mo
+    c_cond = 1.95081264459138e-5
+    c_rad = 5.6448247745956736e-12
+    p = 4.67
+    alpha = 0.72
+    beta = 0.4
+
+    vendor_points = [
+        (10, 300.0, 77.0, 1.00),
+        (20, 300.0, 77.0, 0.75),
+        (30, 300.0, 77.0, 0.60),
+        (40, 300.0, 77.0, 0.55),
+        (10, 77.0, 4.0, 0.02),
+    ]
+
+    def q_flux_ref(n: int, T_hot: float, T_cold: float) -&gt; float:
+        dT = abs(T_hot - T_cold)
+        Th = max(T_hot, T_cold)
+        Tc = min(T_hot, T_cold)
+        return c_cond * (dT**2) / ((n + 1) ** alpha) + c_rad * (Th**p - Tc**p) / (
+            (n) ** beta
+        )
+
+    # These are deterministic algebraic computations, so we keep tight tolerances.
+    abs_tol = 1e-9
+    rel_tol = 1e-9
+
+    def compare_value_to_target(
+        name: str,
+        *,
+        target: float,
+        value: float,
+        abs_tol: float,
+        rel_tol: float,
+    ) -&gt; Comparison:
+        return compare(name, target, value, abs_tol=abs_tol, rel_tol=rel_tol)
+
+    comparisons = []
+    extra_rows = []
+
+    # ------------------------------------------------------------------
+    # Plots: q_flux vs T_cold for fixed T_hot=300 K (20 K &lt; T_cold &lt; 300 K)
+    # ------------------------------------------------------------------
+    plot_T_hot = 300.0
+    plot_T_cold = [float(T) for T in range(20, 300)]
+
+    plot_svg_n20 = _svg_line_plot(
+        x=plot_T_cold,
+        y=[q_flux_ref(20, T_hot=plot_T_hot, T_cold=Tc) for Tc in plot_T_cold],
+        x_label="T_cold (K)  [T_hot=300 K, n=20]",
+        y_label="q_flux (W/m²)",
+        title="Heat flux vs cold-side temperature (n=20)",
+    )
+    plot_svg_n10 = _svg_line_plot(
+        x=plot_T_cold,
+        y=[q_flux_ref(10, T_hot=plot_T_hot, T_cold=Tc) for Tc in plot_T_cold],
+        x_label="T_cold (K)  [T_hot=300 K, n=10]",
+        y_label="q_flux (W/m²)",
+        title="Heat flux vs cold-side temperature (n=10)",
+    )
+
+    for n, T_hot, T_cold, q_vendor in vendor_points:
+        # Reference (analytic correlation evaluation)
+        q_ref = q_flux_ref(n, T_hot=T_hot, T_cold=T_cold)
+
+        # Simulate a per-case Modelica wrapper model. Like the Network test,
+        # we avoid relying on OpenModelica structural overrides by generating
+        # a minimal test model for each point.
+        tmp_model_name = (
+            f"Coolcat_2_NW_MLI_Empirical_VendorCase_n{n}_{int(T_hot)}_{int(T_cold)}"
+        )
+        tmp_file_name = tmp_model_name + ".mo"
+        tmp_dir = Path(config.MODELICA_DIR) / "tests"
+        tmp_path = tmp_dir / tmp_file_name
+
+        tmp_model_src = f"""// Auto-generated by tools/component_tests/test_Coolcat_2_NW_MLI_Empirical.py
+within CryogenicHeatExchange.tests;
+
+model {tmp_model_name}
+  import Modelica.Units.SI;
+
+  parameter Integer n = {n};
+  parameter SI.Area SurfaceArea = {SurfaceArea};
+  parameter SI.Temperature T_hot = {T_hot};
+  parameter SI.Temperature T_cold = {T_cold};
+
+  CryogenicHeatExchange.Coolcat_2_NW_MLI_Empirical mli(n = n, SurfaceArea = SurfaceArea);
+
+  Modelica.Thermal.HeatTransfer.Sources.FixedTemperature hotSide(T = T_hot);
+  Modelica.Thermal.HeatTransfer.Sources.FixedTemperature coldSide(T = T_cold);
+
+  output SI.HeatFlowRate Q_sim = mli.Q_flow;
+  output SI.HeatFlux q_flux_sim = mli.q_flux;
+
+equation
+  connect(hotSide.port, mli.port_a);
+  connect(mli.port_b, coldSide.port);
+  annotation(experiment(StartTime = 0, StopTime = 1, Tolerance = 1e-8));
+end {tmp_model_name};
+"""
+
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp_path.write_text(tmp_model_src, encoding="utf-8")
+
+        try:
+            omc_output, csv_path = omc.simulate_modelica_model_by_name_csv(
+                f"CryogenicHeatExchange.tests.{tmp_model_name}",
+                extra_load_files=[str(tmp_path)],
+                file_name_prefix=tmp_model_name,
+            )
+            vals = parse_final_values(csv_path, ["Q_sim", "q_flux_sim"]).values
+        finally:
+            try:
+                tmp_path.unlink(missing_ok=True)  # py&gt;=3.8
+            except TypeError:
+                if tmp_path.exists():
+                    tmp_path.unlink()
+
+        comparisons.append(
+            compare_value_to_target(
+                f"q_flux_sim vs q_flux_ref (n={n}, {T_hot}-&gt;{T_cold}K)",
+                target=q_ref,
+                value=vals["q_flux_sim"],
+                abs_tol=abs_tol,
+                rel_tol=rel_tol,
+            )
+        )
+        # Manufacturer points are treated as exact values here (not upper bounds),
+        # since the goal is to calibrate this empirical correlation.
+        comparisons.append(
+            compare_value_to_target(
+                f"q_flux_ref vs vendor (n={n}, {T_hot}-&gt;{T_cold}K)",
+                target=q_vendor,
+                value=q_ref,
+                abs_tol=1e-6,
+                rel_tol=0.03,
+            )
+        )
+
+        extra_rows.append(
+            {
+                "n": n,
+                "T_hot": T_hot,
+                "T_cold": T_cold,
+                "Q_vendor": q_vendor,
+                "q_flux_ref": q_ref,
+                "q_flux_sim": vals["q_flux_sim"],
+                "Q_sim": vals["Q_sim"],
+            }
+        )
+
+    report_path = os.path.join(
+        config.MODELICA_DIR, "tests", "reports", "Coolcat_2_NW_MLI_Empirical_Test.html"
+    )
+    write_html_report(
+        report_path,
+        model_name=test_model,
+        test_description=(
+            "Coolcat 2 NW MLI is represented by an empirical correlation for the heat flux between a hot boundary and a cold boundary. "
+            "The datasheet values are interpreted as heat flux (W/m²). The test uses SurfaceArea=1 m², so the simulated heat flow Q (W) equals the heat flux value. "
+            "The Modelica component is purely algebraic (no internal states), so each manufacturer point is evaluated in steady state using fixed-temperature boundaries. "
+            "For each point we compare: (1) OpenModelica simulation vs the Python re-implementation of the correlation, and (2) the correlation result vs the vendor heat-flux target."
+        ),
+        params={
+            "SurfaceArea (m^2)": SurfaceArea,
+            "c_cond": c_cond,
+            "c_rad": c_rad,
+            "p": p,
+            "alpha": alpha,
+            "beta": beta,
+            "abs_tol(sim vs ref)": abs_tol,
+            "rel_tol(sim vs ref)": rel_tol,
+            "rel_tol(vendor fit)": 0.03,
+        },
+        comparisons=tuple(comparisons),
+        omc_output=omc_output,
+        mathjax_blocks=[
+            r"q = c_{cond}\,\frac{(\Delta T)^2}{(n+1)^{\alpha}} + c_{rad}\,\frac{T_{hot}^{p}-T_{cold}^{p}}{n^{\beta}}",
+            r"Q = q\,A",
+        ],
+        extra_html=(
+            "&lt;h2&gt;Manufacturer performance points&lt;/h2&gt;"
+            "&lt;p&gt;We interpret the datasheet values as heat flux (W/m^2). "
+            "This test uses SurfaceArea=1 m^2, so Q [W] equals heat flux [W/m^2].&lt;/p&gt;"
+            "&lt;p&gt;&lt;b&gt;Vendor points:&lt;/b&gt; &lt;code&gt;" + str(vendor_points) + "&lt;/code&gt;&lt;/p&gt;"
+            "&lt;h3&gt;Computed per-point parameters&lt;/h3&gt;"
+            "&lt;pre&gt;" + "\n".join(str(r) for r in extra_rows) + "&lt;/pre&gt;"
+            "&lt;h2&gt;Heat-flux curve (fixed hot-side temperature)&lt;/h2&gt;"
+            "&lt;p&gt;Plots of q_flux vs T_cold for fixed T_hot=300 K (20 K &amp;lt; T_cold &amp;lt; 300 K).&lt;/p&gt;"
+            + plot_svg_n20
+            + "&lt;div style='height:12px'&gt;&lt;/div&gt;"
+            + plot_svg_n10
+        ),
+    )
+
+    clean_openmodelica_artifacts(config.MODELICA_DIR, recursive=True, dry_run=False)
+
+    all_passed = all(c.passed for c in comparisons)
+    print(f"Report written: {report_path}")
+    for c in comparisons:
+        print(
+            f"{c.name}: analytic={c.analytic:.12g} sim={c.simulation:.12g} "
+            f"abs_err={c.abs_err:.3g} rel_err={c.rel_err:.3g} -&gt; {'OK' if c.passed else 'FAIL'}"
+        )
+    return 0 if all_passed else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())</code></pre>
+</details>
+
+  <h2>Manufacturer performance points</h2><p>We interpret the datasheet values as heat flux (W/m^2). This test uses SurfaceArea=1 m^2, so Q [W] equals heat flux [W/m^2].</p><p><b>Vendor points:</b> <code>[(10, 300.0, 77.0, 1.0), (20, 300.0, 77.0, 0.75), (30, 300.0, 77.0, 0.6), (40, 300.0, 77.0, 0.55), (10, 77.0, 4.0, 0.02)]</code></p><h3>Computed per-point parameters</h3><pre>{'n': 10, 'T_hot': 300.0, 'T_cold': 77.0, 'Q_vendor': 1.0, 'q_flux_ref': 1.0025357953980656, 'q_flux_sim': 1.002535795398066, 'Q_sim': 1.002535795398066}
+{'n': 20, 'T_hot': 300.0, 'T_cold': 77.0, 'Q_vendor': 0.75, 'q_flux_ref': 0.7373288305739574, 'q_flux_sim': 0.7373288305739575, 'Q_sim': 0.7373288305739575}
+{'n': 30, 'T_hot': 300.0, 'T_cold': 77.0, 'Q_vendor': 0.6, 'q_flux_ref': 0.6166652647604378, 'q_flux_sim': 0.6166652647604379, 'Q_sim': 0.6166652647604379}
+{'n': 40, 'T_hot': 300.0, 'T_cold': 77.0, 'Q_vendor': 0.55, 'q_flux_ref': 0.543607117387735, 'q_flux_sim': 0.543607117387735, 'Q_sim': 0.543607117387735}
+{'n': 10, 'T_hot': 77.0, 'T_cold': 4.0, 'Q_vendor': 0.02, 'q_flux_ref': 0.019945826329292104, 'q_flux_sim': 0.01994582632929211, 'Q_sim': 0.01994582632929211}</pre>
+
+  <h2>Heat-flux curve (fixed hot-side temperature)</h2><p>Plots of q_flux vs T_cold for fixed T_hot=300 K (20 K &lt; T_cold &lt; 300 K).</p><svg width='820' height='320' viewBox='0 0 820 320' xmlns='http://www.w3.org/2000/svg'>
+  <rect x='0' y='0' width='820' height='320' fill='white' />
+
+  <text x='410.00' y='22' text-anchor='middle' font-size='14' font-weight='600' fill='#111'>Heat flux vs cold-side temperature (n=20)</text>
+
+  <!-- axes -->
+  <line x1='70' y1='40' x2='70' y2='265' stroke='#333' stroke-width='1.5' />
+  <line x1='70' y1='265' x2='800' y2='265' stroke='#333' stroke-width='1.5' />
+
+  <!-- ticks -->
+  <line x1='70.00' y1='265.00' x2='70.00' y2='271.00' stroke='#333' stroke-width='1'/><line x1='191.67' y1='265.00' x2='191.67' y2='271.00' stroke='#333' stroke-width='1'/><line x1='313.33' y1='265.00' x2='313.33' y2='271.00' stroke='#333' stroke-width='1'/><line x1='435.00' y1='265.00' x2='435.00' y2='271.00' stroke='#333' stroke-width='1'/><line x1='556.67' y1='265.00' x2='556.67' y2='271.00' stroke='#333' stroke-width='1'/><line x1='678.33' y1='265.00' x2='678.33' y2='271.00' stroke='#333' stroke-width='1'/><line x1='800.00' y1='265.00' x2='800.00' y2='271.00' stroke='#333' stroke-width='1'/>
+  <text x='70.00' y='287.00' text-anchor='middle' font-size='12' fill='#333'>20</text><text x='191.67' y='287.00' text-anchor='middle' font-size='12' fill='#333'>66</text><text x='313.33' y='287.00' text-anchor='middle' font-size='12' fill='#333'>113</text><text x='435.00' y='287.00' text-anchor='middle' font-size='12' fill='#333'>160</text><text x='556.67' y='287.00' text-anchor='middle' font-size='12' fill='#333'>206</text><text x='678.33' y='287.00' text-anchor='middle' font-size='12' fill='#333'>252</text><text x='800.00' y='287.00' text-anchor='middle' font-size='12' fill='#333'>299</text>
+  <line x1='64.00' y1='265.00' x2='70.00' y2='265.00' stroke='#333' stroke-width='1'/><line x1='64.00' y1='220.00' x2='70.00' y2='220.00' stroke='#333' stroke-width='1'/><line x1='64.00' y1='175.00' x2='70.00' y2='175.00' stroke='#333' stroke-width='1'/><line x1='64.00' y1='130.00' x2='70.00' y2='130.00' stroke='#333' stroke-width='1'/><line x1='64.00' y1='85.00' x2='70.00' y2='85.00' stroke='#333' stroke-width='1'/><line x1='64.00' y1='40.00' x2='70.00' y2='40.00' stroke='#333' stroke-width='1'/>
+  <text x='60.00' y='269.00' text-anchor='end' font-size='12' fill='#333'>0</text><text x='60.00' y='224.00' text-anchor='end' font-size='12' fill='#333'>0.16</text><text x='60.00' y='179.00' text-anchor='end' font-size='12' fill='#333'>0.32</text><text x='60.00' y='134.00' text-anchor='end' font-size='12' fill='#333'>0.481</text><text x='60.00' y='89.00' text-anchor='end' font-size='12' fill='#333'>0.641</text><text x='60.00' y='44.00' text-anchor='end' font-size='12' fill='#333'>0.801</text>
+
+  <!-- labels -->
+  <text x='410.00' y='306' text-anchor='middle' font-size='13' fill='#111'>T_cold (K)  [T_hot=300 K, n=20]</text>
+  <text x='18' y='160.00' text-anchor='middle' font-size='13' fill='#111' transform='rotate(-90 18 160.00)'>q_flux (W/m²)</text>
+
+  <!-- data -->
+  <polyline fill='none' stroke='#1f77b4' stroke-width='2' points='70.00,40.00 72.62,40.34 75.23,40.68 77.85,41.02 80.47,41.36 83.08,41.70 85.70,42.04 88.32,42.37 90.93,42.71 93.55,43.04 96.16,43.37 98.78,43.70 101.40,44.03 104.01,44.36 106.63,44.69 109.25,45.01 111.86,45.34 114.48,45.66 117.10,45.98 119.71,46.30 122.33,46.62 124.95,46.94 127.56,47.26 130.18,47.58 132.80,47.90 135.41,48.21 138.03,48.53 140.65,48.84 143.26,49.15 145.88,49.46 148.49,49.77 151.11,50.08 153.73,50.39 156.34,50.70 158.96,51.01 161.58,51.31 164.19,51.62 166.81,51.92 169.43,52.22 172.04,52.53 174.66,52.83 177.28,53.13 179.89,53.43 182.51,53.73 185.13,54.03 187.74,54.32 190.36,54.62 192.97,54.92 195.59,55.22 198.21,55.51 200.82,55.81 203.44,56.10 206.06,56.39 208.67,56.69 211.29,56.98 213.91,57.27 216.52,57.57 219.14,57.86 221.76,58.15 224.37,58.44 226.99,58.73 229.61,59.02 232.22,59.31 234.84,59.60 237.46,59.89 240.07,60.18 242.69,60.47 245.30,60.76 247.92,61.05 250.54,61.34 253.15,61.63 255.77,61.92 258.39,62.22 261.00,62.51 263.62,62.80 266.24,63.09 268.85,63.38 271.47,63.67 274.09,63.96 276.70,64.26 279.32,64.55 281.94,64.84 284.55,65.14 287.17,65.43 289.78,65.73 292.40,66.03 295.02,66.33 297.63,66.62 300.25,66.92 302.87,67.22 305.48,67.53 308.10,67.83 310.72,68.13 313.33,68.44 315.95,68.74 318.57,69.05 321.18,69.36 323.80,69.67 326.42,69.98 329.03,70.29 331.65,70.61 334.27,70.93 336.88,71.24 339.50,71.56 342.11,71.89 344.73,72.21 347.35,72.54 349.96,72.86 352.58,73.20 355.20,73.53 357.81,73.86 360.43,74.20 363.05,74.54 365.66,74.88 368.28,75.23 370.90,75.57 373.51,75.93 376.13,76.28 378.75,76.63 381.36,76.99 383.98,77.36 386.59,77.72 389.21,78.09 391.83,78.46 394.44,78.84 397.06,79.22 399.68,79.60 402.29,79.99 404.91,80.38 407.53,80.77 410.14,81.17 412.76,81.57 415.38,81.98 417.99,82.39 420.61,82.80 423.23,83.22 425.84,83.65 428.46,84.08 431.08,84.51 433.69,84.95 436.31,85.39 438.92,85.84 441.54,86.29 444.16,86.75 446.77,87.21 449.39,87.68 452.01,88.16 454.62,88.64 457.24,89.13 459.86,89.62 462.47,90.12 465.09,90.62 467.71,91.14 470.32,91.65 472.94,92.18 475.56,92.71 478.17,93.25 480.79,93.79 483.41,94.34 486.02,94.90 488.64,95.47 491.25,96.04 493.87,96.62 496.49,97.21 499.10,97.80 501.72,98.41 504.34,99.02 506.95,99.64 509.57,100.27 512.19,100.91 514.80,101.55 517.42,102.21 520.04,102.87 522.65,103.54 525.27,104.22 527.89,104.92 530.50,105.62 533.12,106.33 535.73,107.05 538.35,107.78 540.97,108.51 543.58,109.26 546.20,110.02 548.82,110.80 551.43,111.58 554.05,112.37 556.67,113.17 559.28,113.99 561.90,114.81 564.52,115.65 567.13,116.50 569.75,117.36 572.37,118.23 574.98,119.11 577.60,120.01 580.22,120.92 582.83,121.84 585.45,122.78 588.06,123.72 590.68,124.68 593.30,125.66 595.91,126.65 598.53,127.65 601.15,128.66 603.76,129.69 606.38,130.73 609.00,131.79 611.61,132.86 614.23,133.95 616.85,135.05 619.46,136.17 622.08,137.30 624.70,138.45 627.31,139.62 629.93,140.80 632.54,141.99 635.16,143.20 637.78,144.43 640.39,145.68 643.01,146.94 645.63,148.22 648.24,149.52 650.86,150.83 653.48,152.16 656.09,153.51 658.71,154.88 661.33,156.27 663.94,157.68 666.56,159.10 669.18,160.54 671.79,162.01 674.41,163.49 677.03,164.99 679.64,166.51 682.26,168.05 684.87,169.62 687.49,171.20 690.11,172.80 692.72,174.43 695.34,176.08 697.96,177.74 700.57,179.43 703.19,181.14 705.81,182.88 708.42,184.63 711.04,186.41 713.66,188.22 716.27,190.04 718.89,191.89 721.51,193.76 724.12,195.66 726.74,197.58 729.35,199.53 731.97,201.49 734.59,203.49 737.20,205.51 739.82,207.56 742.44,209.63 745.05,211.72 747.67,213.85 750.29,216.00 752.90,218.18 755.52,220.38 758.14,222.61 760.75,224.87 763.37,227.16 765.99,229.47 768.60,231.82 771.22,234.19 773.84,236.59 776.45,239.02 779.07,241.48 781.68,243.97 784.30,246.49 786.92,249.04 789.53,251.62 792.15,254.23 794.77,256.88 797.38,259.55 800.00,262.26' />
+</svg><div style='height:12px'></div><svg width='820' height='320' viewBox='0 0 820 320' xmlns='http://www.w3.org/2000/svg'>
+  <rect x='0' y='0' width='820' height='320' fill='white' />
+
+  <text x='410.00' y='22' text-anchor='middle' font-size='14' font-weight='600' fill='#111'>Heat flux vs cold-side temperature (n=10)</text>
+
+  <!-- axes -->
+  <line x1='70' y1='40' x2='70' y2='265' stroke='#333' stroke-width='1.5' />
+  <line x1='70' y1='265' x2='800' y2='265' stroke='#333' stroke-width='1.5' />
+
+  <!-- ticks -->
+  <line x1='70.00' y1='265.00' x2='70.00' y2='271.00' stroke='#333' stroke-width='1'/><line x1='191.67' y1='265.00' x2='191.67' y2='271.00' stroke='#333' stroke-width='1'/><line x1='313.33' y1='265.00' x2='313.33' y2='271.00' stroke='#333' stroke-width='1'/><line x1='435.00' y1='265.00' x2='435.00' y2='271.00' stroke='#333' stroke-width='1'/><line x1='556.67' y1='265.00' x2='556.67' y2='271.00' stroke='#333' stroke-width='1'/><line x1='678.33' y1='265.00' x2='678.33' y2='271.00' stroke='#333' stroke-width='1'/><line x1='800.00' y1='265.00' x2='800.00' y2='271.00' stroke='#333' stroke-width='1'/>
+  <text x='70.00' y='287.00' text-anchor='middle' font-size='12' fill='#333'>20</text><text x='191.67' y='287.00' text-anchor='middle' font-size='12' fill='#333'>66</text><text x='313.33' y='287.00' text-anchor='middle' font-size='12' fill='#333'>113</text><text x='435.00' y='287.00' text-anchor='middle' font-size='12' fill='#333'>160</text><text x='556.67' y='287.00' text-anchor='middle' font-size='12' fill='#333'>206</text><text x='678.33' y='287.00' text-anchor='middle' font-size='12' fill='#333'>252</text><text x='800.00' y='287.00' text-anchor='middle' font-size='12' fill='#333'>299</text>
+  <line x1='64.00' y1='265.00' x2='70.00' y2='265.00' stroke='#333' stroke-width='1'/><line x1='64.00' y1='220.00' x2='70.00' y2='220.00' stroke='#333' stroke-width='1'/><line x1='64.00' y1='175.00' x2='70.00' y2='175.00' stroke='#333' stroke-width='1'/><line x1='64.00' y1='130.00' x2='70.00' y2='130.00' stroke='#333' stroke-width='1'/><line x1='64.00' y1='85.00' x2='70.00' y2='85.00' stroke='#333' stroke-width='1'/><line x1='64.00' y1='40.00' x2='70.00' y2='40.00' stroke='#333' stroke-width='1'/>
+  <text x='60.00' y='269.00' text-anchor='end' font-size='12' fill='#333'>0</text><text x='60.00' y='224.00' text-anchor='end' font-size='12' fill='#333'>0.221</text><text x='60.00' y='179.00' text-anchor='end' font-size='12' fill='#333'>0.441</text><text x='60.00' y='134.00' text-anchor='end' font-size='12' fill='#333'>0.662</text><text x='60.00' y='89.00' text-anchor='end' font-size='12' fill='#333'>0.883</text><text x='60.00' y='44.00' text-anchor='end' font-size='12' fill='#333'>1.1</text>
+
+  <!-- labels -->
+  <text x='410.00' y='306' text-anchor='middle' font-size='13' fill='#111'>T_cold (K)  [T_hot=300 K, n=10]</text>
+  <text x='18' y='160.00' text-anchor='middle' font-size='13' fill='#111' transform='rotate(-90 18 160.00)'>q_flux (W/m²)</text>
+
+  <!-- data -->
+  <polyline fill='none' stroke='#1f77b4' stroke-width='2' points='70.00,40.00 72.62,40.40 75.23,40.79 77.85,41.18 80.47,41.57 83.08,41.96 85.70,42.35 88.32,42.74 90.93,43.13 93.55,43.51 96.16,43.90 98.78,44.28 101.40,44.66 104.01,45.04 106.63,45.42 109.25,45.79 111.86,46.17 114.48,46.54 117.10,46.91 119.71,47.29 122.33,47.66 124.95,48.03 127.56,48.39 130.18,48.76 132.80,49.12 135.41,49.49 138.03,49.85 140.65,50.21 143.26,50.57 145.88,50.93 148.49,51.29 151.11,51.65 153.73,52.00 156.34,52.36 158.96,52.71 161.58,53.06 164.19,53.42 166.81,53.77 169.43,54.12 172.04,54.46 174.66,54.81 177.28,55.16 179.89,55.50 182.51,55.85 185.13,56.19 187.74,56.53 190.36,56.88 192.97,57.22 195.59,57.56 198.21,57.90 200.82,58.23 203.44,58.57 206.06,58.91 208.67,59.25 211.29,59.58 213.91,59.92 216.52,60.25 219.14,60.58 221.76,60.92 224.37,61.25 226.99,61.58 229.61,61.91 232.22,62.25 234.84,62.58 237.46,62.91 240.07,63.24 242.69,63.57 245.30,63.90 247.92,64.23 250.54,64.56 253.15,64.89 255.77,65.21 258.39,65.54 261.00,65.87 263.62,66.20 266.24,66.53 268.85,66.86 271.47,67.19 274.09,67.52 276.70,67.85 279.32,68.18 281.94,68.51 284.55,68.84 287.17,69.17 289.78,69.50 292.40,69.83 295.02,70.16 297.63,70.50 300.25,70.83 302.87,71.16 305.48,71.50 308.10,71.83 310.72,72.17 313.33,72.51 315.95,72.85 318.57,73.19 321.18,73.53 323.80,73.87 326.42,74.21 329.03,74.56 331.65,74.90 334.27,75.25 336.88,75.60 339.50,75.95 342.11,76.30 344.73,76.65 347.35,77.00 349.96,77.36 352.58,77.72 355.20,78.08 357.81,78.44 360.43,78.81 363.05,79.17 365.66,79.54 368.28,79.91 370.90,80.29 373.51,80.66 376.13,81.04 378.75,81.42 381.36,81.80 383.98,82.19 386.59,82.58 389.21,82.97 391.83,83.36 394.44,83.76 397.06,84.16 399.68,84.57 402.29,84.97 404.91,85.38 407.53,85.80 410.14,86.22 412.76,86.64 415.38,87.06 417.99,87.49 420.61,87.93 423.23,88.36 425.84,88.80 428.46,89.25 431.08,89.70 433.69,90.15 436.31,90.61 438.92,91.07 441.54,91.54 444.16,92.02 446.77,92.49 449.39,92.98 452.01,93.46 454.62,93.96 457.24,94.45 459.86,94.96 462.47,95.47 465.09,95.98 467.71,96.50 470.32,97.03 472.94,97.56 475.56,98.10 478.17,98.65 480.79,99.20 483.41,99.76 486.02,100.32 488.64,100.89 491.25,101.47 493.87,102.06 496.49,102.65 499.10,103.25 501.72,103.85 504.34,104.47 506.95,105.09 509.57,105.72 512.19,106.36 514.80,107.00 517.42,107.65 520.04,108.32 522.65,108.99 525.27,109.66 527.89,110.35 530.50,111.05 533.12,111.75 535.73,112.47 538.35,113.19 540.97,113.92 543.58,114.67 546.20,115.42 548.82,116.18 551.43,116.95 554.05,117.73 556.67,118.52 559.28,119.33 561.90,120.14 564.52,120.96 567.13,121.80 569.75,122.64 572.37,123.50 574.98,124.37 577.60,125.25 580.22,126.14 582.83,127.04 585.45,127.96 588.06,128.89 590.68,129.83 593.30,130.78 595.91,131.74 598.53,132.72 601.15,133.71 603.76,134.72 606.38,135.73 609.00,136.76 611.61,137.81 614.23,138.87 616.85,139.94 619.46,141.03 622.08,142.13 624.70,143.25 627.31,144.38 629.93,145.52 632.54,146.68 635.16,147.86 637.78,149.05 640.39,150.26 643.01,151.49 645.63,152.73 648.24,153.98 650.86,155.26 653.48,156.55 656.09,157.85 658.71,159.18 661.33,160.52 663.94,161.88 666.56,163.25 669.18,164.65 671.79,166.06 674.41,167.49 677.03,168.94 679.64,170.41 682.26,171.90 684.87,173.41 687.49,174.94 690.11,176.48 692.72,178.05 695.34,179.63 697.96,181.24 700.57,182.87 703.19,184.52 705.81,186.19 708.42,187.88 711.04,189.59 713.66,191.33 716.27,193.08 718.89,194.86 721.51,196.66 724.12,198.48 726.74,200.33 729.35,202.20 731.97,204.09 734.59,206.01 737.20,207.95 739.82,209.92 742.44,211.91 745.05,213.92 747.67,215.96 750.29,218.02 752.90,220.11 755.52,222.23 758.14,224.37 760.75,226.54 763.37,228.73 765.99,230.95 768.60,233.20 771.22,235.47 773.84,237.78 776.45,240.11 779.07,242.47 781.68,244.85 784.30,247.27 786.92,249.71 789.53,252.19 792.15,254.69 794.77,257.22 797.38,259.78 800.00,262.38' />
+</svg>
+
+  <h2>Input Test Parameters</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>SurfaceArea (m^2)</td><td style='text-align:right'>1</td></tr>
+<tr><td>c_cond</td><td style='text-align:right'>1.95081264459e-05</td></tr>
+<tr><td>c_rad</td><td style='text-align:right'>5.6448247746e-12</td></tr>
+<tr><td>p</td><td style='text-align:right'>4.67</td></tr>
+<tr><td>alpha</td><td style='text-align:right'>0.72</td></tr>
+<tr><td>beta</td><td style='text-align:right'>0.4</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Results Comparison (Python reference vs OpenModelica)</h2>
+  
+  <p><strong>Comparison tolerances:</strong> abs_tol(sim vs ref) = 1e-09, rel_tol(sim vs ref) = 1e-09, rel_tol(vendor fit) = 0.03</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Reference</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>q_flux_sim vs q_flux_ref (n=10, 300.0->77.0K)</td><td style='text-align:right'>1.0025357954</td><td style='text-align:right'>1.0025357954</td><td style='text-align:right'>4.4408920985e-16</td><td style='text-align:right'>4.42965938861e-16</td><td style='text-align:center'>OK</td></tr>
+<tr><td>q_flux_ref vs vendor (n=10, 300.0->77.0K)</td><td style='text-align:right'>1</td><td style='text-align:right'>1.0025357954</td><td style='text-align:right'>0.00253579539807</td><td style='text-align:right'>0.00252938140434</td><td style='text-align:center'>OK</td></tr>
+<tr><td>q_flux_sim vs q_flux_ref (n=20, 300.0->77.0K)</td><td style='text-align:right'>0.737328830574</td><td style='text-align:right'>0.737328830574</td><td style='text-align:right'>1.11022302463e-16</td><td style='text-align:right'>1.50573662468e-16</td><td style='text-align:center'>OK</td></tr>
+<tr><td>q_flux_ref vs vendor (n=20, 300.0->77.0K)</td><td style='text-align:right'>0.75</td><td style='text-align:right'>0.737328830574</td><td style='text-align:right'>-0.012671169426</td><td style='text-align:right'>-0.0168948925681</td><td style='text-align:center'>OK</td></tr>
+<tr><td>q_flux_sim vs q_flux_ref (n=30, 300.0->77.0K)</td><td style='text-align:right'>0.61666526476</td><td style='text-align:right'>0.61666526476</td><td style='text-align:right'>1.11022302463e-16</td><td style='text-align:right'>1.80036575444e-16</td><td style='text-align:center'>OK</td></tr>
+<tr><td>q_flux_ref vs vendor (n=30, 300.0->77.0K)</td><td style='text-align:right'>0.6</td><td style='text-align:right'>0.61666526476</td><td style='text-align:right'>0.0166652647604</td><td style='text-align:right'>0.0270248151027</td><td style='text-align:center'>OK</td></tr>
+<tr><td>q_flux_sim vs q_flux_ref (n=40, 300.0->77.0K)</td><td style='text-align:right'>0.543607117388</td><td style='text-align:right'>0.543607117388</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>q_flux_ref vs vendor (n=40, 300.0->77.0K)</td><td style='text-align:right'>0.55</td><td style='text-align:right'>0.543607117388</td><td style='text-align:right'>-0.00639288261227</td><td style='text-align:right'>-0.0116234229314</td><td style='text-align:center'>OK</td></tr>
+<tr><td>q_flux_sim vs q_flux_ref (n=10, 77.0->4.0K)</td><td style='text-align:right'>0.0199458263293</td><td style='text-align:right'>0.0199458263293</td><td style='text-align:right'>6.93889390391e-18</td><td style='text-align:right'>3.47887011014e-16</td><td style='text-align:center'>OK</td></tr>
+<tr><td>q_flux_ref vs vendor (n=10, 77.0->4.0K)</td><td style='text-align:right'>0.02</td><td style='text-align:right'>0.0199458263293</td><td style='text-align:right'>-5.41736707079e-05</td><td style='text-align:right'>-0.00270868353539</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>true
+"D:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange"
+true
+true
+record SimulationResult
+    resultFile = "D:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Coolcat_2_NW_MLI_Empirical_VendorCase_n10_77_4_res.csv",
+    simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-8, method = 'dassl', fileNamePrefix = 'Coolcat_2_NW_MLI_Empirical_VendorCase_n10_77_4', options = '', outputFormat = 'csv', variableFilter = '.*', cflags = '', simflags = ''",
+    messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+    timeFrontend = 0.0449104,
+    timeBackend = 0.0053257,
+    timeSimCode = 0.00121,
+    timeTemplates = 0.0164291,
+    timeCompile = 2.4156229,
+    timeSimulation = 1.2596127,
+    timeTotal = 3.7434517
+end SimulationResult;
+""</pre>
+</body>
+</html>

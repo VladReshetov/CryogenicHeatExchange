@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.Zerodur_Conductor_Nodal_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    // NOTE: In JavaScript string literals, a single backslash starts an escape.
+    // MathJax expects the *literal* delimiters "\(" and "\)", so we must
+    // emit "\\(" and "\\)" here.
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.Zerodur_Conductor_Nodal_Test — Test Report</h1>
+  <p>Generated: 2026-04-23T13:57:51</p>
+  <p>Status: <span class='status-pass'>PASS</span></p>
+
+  <h2>Test Description</h2>
+  <p>A discretized nodal model of a Zerodur conductor with temperature-dependent conductivity between fixed temperatures. Physically, the nodal chain approximates the continuous one-dimensional conduction problem by evaluating conductivity over many local segment mean temperatures rather than at a single global average. The report compares the resulting total heat flow to the continuous identity Q = (A/L)·∫k(T)dT, which is the natural reference for strongly temperature-dependent materials.</p>
+
+  <h2>Mathematical Model</h2>
+  <p>\[Q = \frac{A}{L}\int_{T_{cold}}^{T_{hot}} k(T)\, dT\]</p>
+
+  <h2>Reference</h2>
+  <p>The reference uses the continuous one-dimensional conduction identity Q = (A/L)·∫k(T)dT, while the nodal chain approximates that integral segment-by-segment.</p>
+<details>
+<summary>Python reference calculation code</summary>
+<p><em>Source: tools\component_tests\test_Zerodur_Conductor_Nodal.py</em></p>
+<pre><code>"""Component-level test for CryogenicHeatExchange.Zerodur_Conductor_Nodal."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+_THIS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(_THIS_DIR))
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    sys.path.insert(0, str(_SRC_DIR))
+
+from component_test_utils import compare, write_html_report  # noqa: E402
+from modelica_reviewer import config, omc  # noqa: E402
+from modelica_reviewer.cleanup import clean_openmodelica_artifacts  # noqa: E402
+from modelica_reviewer.result_csv import parse_final_values  # noqa: E402
+
+
+def main() -&gt; int:
+    test_model = "CryogenicHeatExchange.tests.Zerodur_Conductor_Nodal_Test"
+
+    length = 0.10
+    area = 1e-4
+    T_hot = 300.0
+    T_cold = 100.0
+    # For a 1D rod with temperature-dependent conductivity k(T), the continuous steady-state
+    # solution satisfies:
+    #   Q = (A/L) * \int_{T_cold}^{T_hot} k(T) dT
+    #
+    # The nodal chain (using k at each segment's T_avg) approximates this integral.
+    # Using the integral as a reference avoids the larger error from the simpler mean-temp
+    # approximation Q \approx k(T_mean) A/L * dT.
+
+    def k_zerodur(T: float) -&gt; float:
+        # Coefficients copied from CryogenicHeatExchange.Zerodur_Conductor
+        k1_a5 = 1.900294e-8
+        k1_a4 = -1.743635e-6
+        k1_a3 = 5.881934e-5
+        k1_a2 = -8.634612e-4
+        k1_a1 = 1.266769e-2
+        k1_a0 = -5.478644e-3
+
+        k2_a4 = 3.003880e-9
+        k2_a3 = -1.070602e-6
+        k2_a2 = 1.136938e-4
+        k2_a1 = 5.428523e-3
+        k2_a0 = -3.246505e-3
+
+        k3_a3 = 1.196004e-7
+        k3_a2 = -8.156724e-5
+        k3_a1 = 2.062530e-2
+        k3_a0 = -4.255264e-1
+
+        k4_a2 = -4.615807e-7
+        k4_a1 = 1.602784e-3
+        k4_a0 = 1.127134
+
+        if T &lt;= 30.0:
+            return k1_a5 * T**5 + k1_a4 * T**4 + k1_a3 * T**3 + k1_a2 * T**2 + k1_a1 * T + k1_a0
+        if T &lt;= 135.0:
+            return k2_a4 * T**4 + k2_a3 * T**3 + k2_a2 * T**2 + k2_a1 * T + k2_a0
+        if T &lt;= 250.0:
+            return k3_a3 * T**3 + k3_a2 * T**2 + k3_a1 * T + k3_a0
+        return k4_a2 * T**2 + k4_a1 * T + k4_a0
+
+    def _trapz_integral_k(T_lo: float, T_hi: float, *, n: int = 50000) -&gt; float:
+        h = (T_hi - T_lo) / n
+        s = 0.5 * (k_zerodur(T_lo) + k_zerodur(T_hi))
+        for i in range(1, n):
+            s += k_zerodur(T_lo + i * h)
+        return s * h
+
+    integral_k = _trapz_integral_k(T_cold, T_hot)
+    Q_ref = (area / length) * integral_k
+
+    omc_output, csv_path = omc.simulate_modelica_model_by_name_csv(
+        test_model,
+        file_name_prefix="Zerodur_Conductor_Nodal_Test",
+    )
+
+    vals = parse_final_values(csv_path, ["Q_sim"]).values
+
+    abs_tol = 1e-8
+    rel_tol = 2e-3
+    comparisons = (
+        compare("Q (W)", Q_ref, vals["Q_sim"], abs_tol=abs_tol, rel_tol=rel_tol),
+    )
+
+    report_path = os.path.join(
+        config.MODELICA_DIR,
+        "tests",
+        "reports",
+        "Zerodur_Conductor_Nodal_Test.html",
+    )
+
+    write_html_report(
+        report_path,
+        model_name=test_model,
+        params={
+            "length (m)": length,
+            "area (m^2)": area,
+            "T_hot (K)": T_hot,
+            "T_cold (K)": T_cold,
+            "integral_k (W/m/K * K)": integral_k,
+            "Q_ref (W)": Q_ref,
+            "abs_tol": abs_tol,
+            "rel_tol": rel_tol,
+        },
+        comparisons=comparisons,
+        omc_output=omc_output,
+        mathjax_blocks=[r"Q = \frac{A}{L}\int_{T_{cold}}^{T_{hot}} k(T)\, dT"],
+        extra_html=(
+            "&lt;h2&gt;Reference&lt;/h2&gt;"
+            "&lt;p&gt;The reference uses the continuous 1D conduction identity for k(T): "
+            "&lt;code&gt;Q = (A/L) * \u222B k(T) dT&lt;/code&gt;. "
+            "The nodal chain approximates this integral by evaluating k at each segment's mean temperature.&lt;/p&gt;"
+        ),
+    )
+
+    clean_openmodelica_artifacts(config.MODELICA_DIR, recursive=True, dry_run=False)
+
+    all_passed = all(c.passed for c in comparisons)
+    print(f"Report written: {report_path}")
+    for c in comparisons:
+        print(
+            f"{c.name}: analytic={c.analytic:.12g} sim={c.simulation:.12g} "
+            f"abs_err={c.abs_err:.3g} rel_err={c.rel_err:.3g} -&gt; {'OK' if c.passed else 'FAIL'}"
+        )
+    return 0 if all_passed else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())</code></pre>
+</details>
+
+  <h2>Input Test Parameters</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>length (m)</td><td style='text-align:right'>0.1</td></tr>
+<tr><td>area (m^2)</td><td style='text-align:right'>0.0001</td></tr>
+<tr><td>T_hot (K)</td><td style='text-align:right'>300</td></tr>
+<tr><td>T_cold (K)</td><td style='text-align:right'>100</td></tr>
+<tr><td>integral_k (W/m/K * K)</td><td style='text-align:right'>269.58612517</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Results Comparison (Python reference vs OpenModelica)</h2>
+  
+  <p><strong>Comparison tolerances:</strong> abs_tol = 1e-08, rel_tol = 0.002</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Reference</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Q (W)</td><td style='text-align:right'>0.26958612517</td><td style='text-align:right'>0.269319272805</td><td style='text-align:right'>-0.000266852365416</td><td style='text-align:right'>-0.000989859419684</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>true
+"d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange"
+true
+record SimulationResult
+    resultFile = "d:/DOCUMENTS/020 OpenModelica Libraries/Heat_Exchange_Cryo_Library 03 Recursive/CryogenicHeatExchange/Zerodur_Conductor_Nodal_Test_res.csv",
+    simulationOptions = "startTime = 0.0, stopTime = 1e4, numberOfIntervals = 500, tolerance = 1e-6, method = 'dassl', fileNamePrefix = 'Zerodur_Conductor_Nodal_Test', options = '', outputFormat = 'csv', variableFilter = '.*', cflags = '', simflags = ''",
+    messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+    timeFrontend = 0.095623,
+    timeBackend = 0.1135421,
+    timeSimCode = 0.0264557,
+    timeTemplates = 0.0357465,
+    timeCompile = 3.2759649,
+    timeSimulation = 1.3937455,
+    timeTotal = 4.9414114
+end SimulationResult;
+"Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts.
+"</pre>
+</body>
+</html>
