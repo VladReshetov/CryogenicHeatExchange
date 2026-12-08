@@ -24,9 +24,6 @@ Thumbs.db
 Desktop.ini
 
 # Legacy / archived package folders (not part of the current release)
-Heat_Exchange_Cryo_Library WIP 0.2/
-Heat_Exchange_Cryo_Library*/
-Heat_Exchange_Cryo_Library*.zip
 WIP*.*
 *.code-workspace
 
@@ -62,15 +59,4 @@ run_*_Test.mos
 /.kilo/
 /docs/
 /references/
-/02 Open Source Release Logistics/
-/.clineignore
-/.clinerules
-/PRESENTATION_PROPOSAL.md
-/PRESENTATION_PROPOSAL.pdf
-/PT60-CP103-Cryocooler-Capacity-Curve.pdf
-/PT60-CP103-Cryocooler-Specification-Sheet.pdf
-/readme.html
-/readme.txt
-/Small_Test_Cryostat_1.mo
-/TEST_CRYOSTAT.mo
 /AGENTS.md
