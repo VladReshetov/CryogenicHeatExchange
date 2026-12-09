@@ -39,6 +39,7 @@ The component annotations cite equations, coefficients, or data from the Nationa
 | 304 stainless-steel conductivity and specific heat | `CryogenicHeatExchange/SS304_Conductor.mo`, `CryogenicHeatExchange/SS304_Heat_Capacitor.mo`, `CryogenicHeatExchange/SS304_Conductor_Nodal.mo` |
 | Teflon conductivity and specific heat | `CryogenicHeatExchange/Teflon_conductor.mo`, `CryogenicHeatExchange/Teflon_heat_capacitor.mo` |
 | Invar 36 thermal-conductivity source page | `CryogenicHeatExchange/Invar36_Conductor.mo` |
+| Indium specific heat | `CryogenicHeatExchange/Indium_Heat_Capacitor.mo` |
 
 
 
@@ -53,6 +54,7 @@ The production component annotations also cite these sources for material-proper
 - **Ti-6Al-4V:** O. Umezawa and K. Ishikawa, “Electrical and Thermal Conductivities and Magnetization of Some Austenitic Steels, Titanium and Titanium Alloys at Cryogenic Temperatures,” *Cryogenics*, 32(10), 873–880 (1992); H. W. Deem, W. D. Wood, and C. F. Lucks, “The Relationship Between Electrical and Thermal Conductivities of Titanium Alloys,” *Transactions of the Metallurgical Society of AIME*, 212, 520–523 (1958); W. T. Ziegler and J. C. Mullins, *Investigation of Fundamental Properties of Elements and Their Compounds Including the Rare Earths at Very Low Temperatures with Particular Emphasis upon Superconductivity*, Georgia Institute of Technology Final Report, Project A-504, AD0033651 (1961); and A. Cezairliyan, J. L. McClure, and R. Taylor, “Thermophysical Measurements on 90Ti-6Al-4V Alloy Above 1450 K Using a Transient (Subsecond) Technique,” *Journal of Research of the National Bureau of Standards* A, 81A(2/3), 251 (1977), DOI: 10.6028/jres.081a.014. Used by the Ti-6Al-4V conductor and heat-capacitor models.
 - **ZnSe:** E. R. Schleiger and L. A. Webb, “Total Hemispherical Emittance of Irtran 2, 4, and 6 at Low Temperatures,” *Applied Optics*, 7(1), 33 (1968), DOI: 10.1364/AO.7.000033; J. C. Irwin and J. LaCombe, “Specific heats of ZnTe, ZnSe, and GaP,” *Journal of Applied Physics*, 45(2), 567 (1974), DOI: 10.1063/1.1663285; and K. C. Mills, *Thermodynamic Data for Inorganic Sulphides, Selenides and Tellurides* (1974). Used by `CryogenicHeatExchange/ZnSe_Heat_Capacitor.mo` for the cited Kodak Irtran 4 data.
 - **Invar 36:** T. W. Watson and H. E. Robinson, “Thermal Conductivity of Some Commercial Iron-Nickel Alloys,” *Journal of Heat Transfer*, 83(4), 403–407 (1961), DOI: 10.1115/1.3683651; used by `CryogenicHeatExchange/Invar36_Conductor.mo`.
+- **Polycrystalline indium thermal conductivity:** C. Y. Ho, R. W. Powell, and P. E. Liley, *Thermal Conductivity of the Elements*, *Journal of Physical and Chemical Reference Data*, 1(2), 279–421 (1972), DOI: 10.1063/1.3253100; the indium table values reported in W/(cm·K) are converted to W/(m·K) and used by `CryogenicHeatExchange/Indium_Conductor.mo`.
 - **Zerodur:** R. B. Roberts, R. J. Tainsh, and G. K. White, “Thermal properties of Zerodur at low temperatures,” *Cryogenics*, 22(11), 566–568 (1982), DOI: 10.1016/0011-2275(82)90002-9; cited by the Zerodur conductor model.
 - **ZnSe thermal conductivity:** J. R. Koenig, *Thermostructural Evaluation of Four Infrared Seeker Dome Materials, Part 2. Thermal and Mechanical Properties*, NWC TP 6539 (1985); used by `CryogenicHeatExchange/ZnSe_Conductor.mo`.
 
@@ -73,4 +75,3 @@ The component annotations identify the following source documents, curves, or pr
 - **Zerodur:** SCHOTT *Optical Glass Product Brochure* (specific-heat data) and SCHOTT Zerodur datasheet (conductivity data); used by the Zerodur heat-capacitor and conductor models, respectively.
 
 Manufacturer, supplier, and product names are used for identification and attribution. Except for the PT60/PT90 curve dates and other editions explicitly stated above, source versions are not identified in the component annotations. The annotations do not identify licences for these materials. Original manufacturer documents and graphics are not included in the Git release.
-

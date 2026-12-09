@@ -21,6 +21,8 @@ Min_T_Clamp_Input_Test
 MLI_Gap_RadCond_Test
 Leybold_140T_Test
 Invar36_Conductor_Test
+Indium_Heat_Capacitor_Test
+Indium_Conductor_Test
 Heat_Conductor_Nodal_Test
 G10_Supports_Test
 G10_Heat_Capacitor_Test

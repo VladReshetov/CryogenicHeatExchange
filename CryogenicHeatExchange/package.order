@@ -28,6 +28,8 @@ G10_Conductor_Warp
 G10_Heat_Capacitor
 G10_Supports
 Heat_Conductor_Nodal
+Indium_Conductor
+Indium_Heat_Capacitor
 Invar36_Conductor
 Leybold_140T
 MLI_Gap_RadCond

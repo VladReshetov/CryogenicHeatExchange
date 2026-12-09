@@ -1,0 +1,2581 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8' />
+  <title>CryogenicHeatExchange.tests.Indium_Heat_Capacitor_Test report</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; margin: 24px; }
+    code, pre { background: #f6f8fa; padding: 2px 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f0f0f0; }
+    .status-pass { color: #0a6; font-weight: bold; }
+    .status-fail { color: #c00; font-weight: bold; }
+  </style>
+  <script>
+    // NOTE: In JavaScript string literals, a single backslash starts an escape.
+    // MathJax expects the *literal* delimiters "\(" and "\)", so we must
+    // emit "\\(" and "\\)" here.
+    window.MathJax = { tex: { inlineMath: [['$','$'], ['\\(','\\)']] } };
+  </script>
+  <script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'></script>
+</head>
+<body>
+  <h1>CryogenicHeatExchange.tests.Indium_Heat_Capacitor_Test — Test Report</h1>
+  <p>Generated: 2026-12-09T13:46:21</p>
+  <p>Status: <span class='status-pass'>PASS</span></p>
+
+  <h2>Generation Provenance</h2><p>Model/test source tests/Indium_Heat_Capacitor_Test.mo SHA-256 at report generation: 9819e6fbb89fd8703fb627e9ecff9dd6495c772893243c7bd31827c00ca6a37c</p><p>Referenced project source Indium_Heat_Capacitor.mo SHA-256 at report generation: 8b79716ce82dae198d08005fc728adabfa9269761297cf433c956587fd1256dc</p><p>Typed execution/CSV acceptance and toolchain identity were not supplied; status uses recorded output and comparisons only.</p>
+
+  
+  <h2>Test Description</h2>
+  <p>A 1 kg indium thermal mass is heated from 70 K through a 1 K/W resistor toward a 125 K reservoir, with specific heat probes spanning the NIST equation range and a boundary-driven initialization check.</p>
+
+
+  <h2>Mathematical Model</h2>
+  <p>\[m C_p(T) \dot{T} = \frac{T_{hot}-T}{R}\]</p>
+
+  
+  <h2>Reference</h2>
+  <p>The temperature trajectory is independently integrated with RK4 from the lumped heat balance. Specific-heat anchor values check the published NIST logarithmic polynomial, and the energy change is independently integrated over temperature.</p>
+<details>
+<summary>Python reference calculation code</summary>
+<p><em>Source: tools\component_tests\test_Indium_Heat_Capacitor.py</em></p>
+<p>Report-generation text snapshot SHA-256: 6e33197ce6785b09c14c4130ffbd11198077ff9dbf677def0cf300b9ba1630fe</p>
+<pre><code>from __future__ import annotations
+
+import math
+import os
+import sys
+from pathlib import Path
+
+_THIS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(_THIS_DIR))
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    sys.path.insert(0, str(_SRC_DIR))
+
+from component_test_utils import compare, write_html_report
+from modelica_reviewer import config, omc
+from modelica_reviewer.cleanup import clean_openmodelica_artifacts
+from modelica_reviewer.result_csv import parse_final_values
+from modelica_reviewer.thermal_reference import charging_trajectory, read_series, sample_at
+
+
+CP_ANCHORS = {
+    4.0: 0.9463466379040831,
+    20.0: 61.08159774933824,
+    50.0: 163.2824747155705,
+    100.0: 203.07419484249093,
+    200.0: 225.01202883760647,
+    295.0: 228.1652836809429,
+}
+
+
+def cp_indium(temperature: float) -&gt; float:
+    evaluation_temperature = min(295.0, max(4.0, temperature))
+    log_temperature = math.log10(evaluation_temperature)
+    coefficients = (
+        -2.4259351,
+        12.613611,
+        -46.472893,
+        104.64717,
+        -127.18630,
+        88.805612,
+        -35.915625,
+        7.8307989,
+        -0.71218931,
+    )
+    log_cp = coefficients[-1]
+    for coefficient in reversed(coefficients[:-1]):
+        log_cp = log_cp * log_temperature + coefficient
+    return 10**log_cp
+
+
+def integrate_cp(T0: float, T1: float, steps: int = 30000) -&gt; float:
+    direction = 1.0
+    lower, upper = T0, T1
+    if upper &lt; lower:
+        direction = -1.0
+        lower, upper = upper, lower
+    interval = (upper - lower) / steps
+    total = 0.5 * (cp_indium(lower) + cp_indium(upper))
+    total += sum(cp_indium(lower + index * interval) for index in range(1, steps))
+    return direction * interval * total
+
+
+def main() -&gt; int:
+    test_model = "CryogenicHeatExchange.tests.Indium_Heat_Capacitor_Test"
+    mass = 1.0
+    initial_temperature = 70.0
+    reservoir_temperature = 125.0
+    resistance = 1.0
+    stop_time = 300.0
+    sample_times = [0.0, 100.0, 200.0, stop_time]
+    omc_output, csv_path = omc.simulate_modelica_model_by_name_csv(
+        test_model,
+        file_name_prefix="Indium_Heat_Capacitor_Test",
+    )
+    sample_names = [f"Cp_samples_sim[{index}]" for index in range(1, len(CP_ANCHORS) + 1)]
+    values = parse_final_values(
+        csv_path,
+        [
+            "T_final",
+            "Cp_final",
+            "delta_E_state_final",
+            "Q_integrated_final",
+            "energy_balance_error",
+            "T_external",
+            *sample_names,
+        ],
+    ).values
+    trajectory = read_series(csv_path, ["time", "T_final"])
+    reference_temperatures = charging_trajectory(
+        cp_indium,
+        sample_times,
+        initial_temperature=initial_temperature,
+        reservoir_temperature=reservoir_temperature,
+        mass=mass,
+        resistance=resistance,
+        max_step=0.02,
+    )
+    state_energy_reference = mass * integrate_cp(initial_temperature, values["T_final"])
+    comparisons = tuple(
+        compare(
+            f"T({time:g} s) RK4 reference (K)",
+            expected,
+            sample_at(trajectory, time, "T_final"),
+            abs_tol=0.01,
+            rel_tol=0.0,
+        )
+        for time, expected in zip(sample_times, reference_temperatures)
+    ) + tuple(
+        compare(
+            f"NIST Cp at {temperature:g} K (J/kg/K)",
+            expected,
+            values[f"Cp_samples_sim[{index}]"],
+            abs_tol=1e-6,
+            rel_tol=1e-8,
+        )
+        for index, (temperature, expected) in enumerate(CP_ANCHORS.items(), start=1)
+    ) + (
+        compare("Cp(T_final) (J/kg/K)", cp_indium(values["T_final"]), values["Cp_final"], abs_tol=1e-6, rel_tol=1e-8),
+        compare("State-based energy change (J)", state_energy_reference, values["delta_E_state_final"], abs_tol=0.01, rel_tol=1e-7),
+        compare("Integrated port heat (J)", state_energy_reference, values["Q_integrated_final"], abs_tol=0.01, rel_tol=1e-7),
+        compare("Energy balance error (J)", 0.0, values["energy_balance_error"], abs_tol=1e-4, rel_tol=0.0),
+        compare("Externally initialized temperature (K)", 90.0, values["T_external"], abs_tol=1e-9, rel_tol=0.0),
+    )
+    report_path = os.path.join(
+        config.MODELICA_DIR,
+        "tests",
+        "reports",
+        "Indium_Heat_Capacitor_Test.html",
+    )
+    write_html_report(
+        report_path,
+        model_name=test_model,
+        params={
+            "mass (kg)": mass,
+            "initial temperature (K)": initial_temperature,
+            "reservoir temperature (K)": reservoir_temperature,
+            "thermal resistance (K/W)": resistance,
+            "stop time (s)": stop_time,
+            "RK4 maximum step (s)": 0.02,
+            "Cp integration steps": 30000,
+            "temperature abs tolerance (K)": 0.01,
+            "Cp abs tolerance (J/kg/K)": 1e-6,
+            "energy abs tolerance (J)": 0.01,
+        },
+        comparisons=comparisons,
+        omc_output=omc_output,
+        test_description="A 1 kg indium thermal mass is heated from 70 K through a 1 K/W resistor toward a 125 K reservoir, with specific heat probes spanning the NIST equation range and a boundary-driven initialization check.",
+        reference_description="The temperature trajectory is independently integrated with RK4 from the lumped heat balance. Specific-heat anchor values check the published NIST logarithmic polynomial, and the energy change is independently integrated over temperature.",
+        mathjax_blocks=[r"m C_p(T) \dot{T} = \frac{T_{hot}-T}{R}"],
+    )
+    clean_openmodelica_artifacts(config.MODELICA_DIR, recursive=True, dry_run=False)
+    passed = all(comparison.passed for comparison in comparisons)
+    print(f"Report written: {report_path}")
+    for comparison in comparisons:
+        print(
+            f"{comparison.name}: reference={comparison.analytic:.12g} "
+            f"simulation={comparison.simulation:.12g} abs_err={comparison.abs_err:.3g} "
+            f"rel_err={comparison.rel_err:.3g} -&gt; {'OK' if comparison.passed else 'FAIL'}"
+        )
+    return 0 if passed else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())</code></pre>
+</details>
+<details><summary>Imported helper implementation snapshot: tools/component_tests/component_test_utils.py</summary><p>Report-generation text snapshot SHA-256: 4526f54654b532b931eccf52bde635c361997f6440ce4e3cc9e64b2b8046ce1e</p><pre><code>"""Shared utilities for component-level tests.
+
+These tests follow a common pattern:
+1) Run an OpenModelica simulation and emit a CSV result.
+2) Parse a few final values.
+3) Compare to an analytic / algorithmic Python reference.
+4) Write an HTML report (MathJax) and clean OpenModelica build artifacts.
+
+This module is intentionally dependency-free (standard library only).
+"""
+
+from __future__ import annotations
+
+import inspect
+import hashlib
+import html as html_lib
+import math
+import os
+import re
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Callable, Dict, Iterable, List, Sequence, Tuple
+
+from modelica_reviewer.report_metadata import get_report_metadata
+from modelica_reviewer.report_reference_code import build_reference_section_html
+from modelica_reviewer.config import MODELICA_DIR, values_match
+from modelica_reviewer.omc import SimulationExecution, _omc_output_has_fatal_error
+
+
+@dataclass(frozen=True)
+class Comparison:
+    name: str
+    analytic: float
+    simulation: float
+    abs_err: float
+    rel_err: float
+    passed: bool
+
+
+def compare(
+    name: str,
+    analytic: float,
+    simulation: float,
+    *,
+    abs_tol: float,
+    rel_tol: float,
+) -&gt; Comparison:
+    abs_err = simulation - analytic
+    denom = max(abs(analytic), abs(simulation), 1e-12)
+    rel_err = abs_err / denom
+    passed = values_match(analytic, simulation, abs_tol, rel_tol)
+    return Comparison(
+        name=name,
+        analytic=analytic,
+        simulation=simulation,
+        abs_err=abs_err,
+        rel_err=rel_err,
+        passed=passed,
+    )
+
+
+def _truncate(s: str, *, max_chars: int) -&gt; str:
+    s = (s or "").strip()
+    if len(s) &lt;= max_chars:
+        return s
+    return "... [TRUNCATED]\n\n" + s[-max_chars:]
+
+
+def _format_float(v: float) -&gt; str:
+    return f"{v:.12g}"
+
+
+def _classify_report_params(params: Dict[str, float]) -&gt; tuple[list[tuple[str, float]], list[tuple[str, float]]]:
+    input_params: list[tuple[str, float]] = []
+    tolerance_params: list[tuple[str, float]] = []
+    for key, value in params.items():
+        key_l = key.lower()
+        if "tol" in key_l or "tolerance" in key_l:
+            tolerance_params.append((key, value))
+        elif "_ref" in key_l or "reference" in key_l or key_l.startswith("ref "):
+            continue
+        else:
+            input_params.append((key, value))
+    return input_params, tolerance_params
+
+
+def write_html_report(
+    report_path: str,
+    *,
+    model_name: str,
+    params: Dict[str, float],
+    comparisons: Sequence[Comparison],
+    omc_output: str,
+    test_description: str = "",
+    reference_description: str = "",
+    reference_code: str = "",
+    mathjax_blocks: Sequence[str] = (),
+    extra_html: str = "",
+    execution: SimulationExecution | None = None,
+) -&gt; None:
+    os.makedirs(os.path.dirname(report_path), exist_ok=True)
+
+    caller_file = None
+    frame = inspect.currentframe()
+    try:
+        if frame is not None and frame.f_back is not None:
+            caller_file = frame.f_back.f_code.co_filename
+    finally:
+        del frame
+
+    metadata = get_report_metadata(os.path.basename(report_path))
+    if metadata is not None:
+        if not (test_description or "").strip():
+            test_description = metadata.description
+        if not (reference_description or "").strip():
+            reference_description = metadata.reference
+
+    finite_comparisons = all(
+        all(math.isfinite(value) for value in (c.analytic, c.simulation, c.abs_err, c.rel_err))
+        for c in comparisons
+    )
+    result_files = re.findall(r'resultFile\s*=\s*"([^"]*)"', omc_output)
+    execution_evidence = (
+        bool(result_files)
+        and all(value.strip() for value in result_files)
+        and not _omc_output_has_fatal_error(omc_output)
+    )
+    all_passed = bool(comparisons) and finite_comparisons and all(c.passed for c in comparisons)
+    status = "PASS" if all_passed else "FAIL"
+    if not comparisons or not finite_comparisons or not execution_evidence:
+        status = "UNVERIFIED"
+    provenance: list[str] = []
+    if re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*", model_name):
+        parts = model_name.split(".")
+        if parts[0] == Path(MODELICA_DIR).name:
+            model_path = Path(MODELICA_DIR, *parts[1:]).with_suffix(".mo")
+            if model_path.is_file():
+                digest = hashlib.sha256(model_path.read_bytes()).hexdigest()
+                provenance.append(f"Model/test source {model_path.relative_to(MODELICA_DIR).as_posix()} SHA-256 at report generation: {digest}")
+                loaded_sources = {model_path.resolve()}
+                pending_sources = [model_path]
+                while pending_sources:
+                    source = pending_sources.pop()
+                    source_text = source.read_text(encoding="utf-8-sig")
+                    names = re.findall(r"\b" + re.escape(parts[0]) + r"\.([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)", source_text)
+                    for name in names:
+                        dependency = Path(MODELICA_DIR, *name.split(".")).with_suffix(".mo")
+                        if dependency.resolve() in loaded_sources or not dependency.is_file():
+                            continue
+                        loaded_sources.add(dependency.resolve())
+                        pending_sources.append(dependency)
+                        digest = hashlib.sha256(dependency.read_bytes()).hexdigest()
+                        provenance.append(f"Referenced project source {dependency.relative_to(MODELICA_DIR).as_posix()} SHA-256 at report generation: {digest}")
+    if execution is not None:
+        accepted = (
+            execution.process.exit_code == 0
+            and not execution.process.timed_out
+            and not _omc_output_has_fatal_error(execution.omc_output)
+            and bool(execution.simulation.result_file)
+            and values_match(execution.actual_final_time, execution.simulation.expected_final_time, 1e-9, 1e-7)
+        )
+        csv_path = Path(execution.csv_path)
+        if csv_path.is_file() and csv_path.stat().st_size:
+            provenance.append(f"CSV SHA-256: {hashlib.sha256(csv_path.read_bytes()).hexdigest()}")
+        else:
+            accepted = False
+        if not accepted:
+            status = "UNVERIFIED"
+        provenance.extend([
+            f"Recorded execution acceptance: {accepted}; exit code: {execution.process.exit_code}; timeout: {execution.process.timed_out}",
+            f"Final time: {execution.actual_final_time}; expected: {execution.simulation.expected_final_time}",
+            f"Toolchain command: {execution.process.command!r}",
+            f"Simulation options: {execution.simulation.simulation_options}",
+        ])
+    else:
+        provenance.append("Typed execution/CSV acceptance and toolchain identity were not supplied; status uses recorded output and comparisons only.")
+    provenance_html = "&lt;h2&gt;Generation Provenance&lt;/h2&gt;" + "".join(
+        f"&lt;p&gt;{html_lib.escape(value)}&lt;/p&gt;" for value in provenance
+    )
+
+    rows = "\n".join(
+        f"&lt;tr&gt;&lt;td&gt;{c.name}&lt;/td&gt;"
+        f"&lt;td style='text-align:right'&gt;{_format_float(c.analytic)}&lt;/td&gt;"
+        f"&lt;td style='text-align:right'&gt;{_format_float(c.simulation)}&lt;/td&gt;"
+        f"&lt;td style='text-align:right'&gt;{_format_float(c.abs_err)}&lt;/td&gt;"
+        f"&lt;td style='text-align:right'&gt;{_format_float(c.rel_err)}&lt;/td&gt;"
+        f"&lt;td style='text-align:center'&gt;{'OK' if c.passed else 'OUT OF TOL'}&lt;/td&gt;&lt;/tr&gt;"
+        for c in comparisons
+    )
+
+    input_params, tolerance_params = _classify_report_params(params)
+    param_rows = "\n".join(
+        f"&lt;tr&gt;&lt;td&gt;{k}&lt;/td&gt;&lt;td style='text-align:right'&gt;{_format_float(v)}&lt;/td&gt;&lt;/tr&gt;"
+        for k, v in input_params
+    )
+
+    tolerance_html = ""
+    if tolerance_params:
+        joined = ", ".join(f"{k} = {_format_float(v)}" for k, v in tolerance_params)
+        tolerance_html = f"\n  &lt;p&gt;&lt;strong&gt;Comparison tolerances:&lt;/strong&gt; {joined}&lt;/p&gt;\n"
+
+    mathjax_html = "\n".join(f"&lt;p&gt;\\[{b}\\]&lt;/p&gt;" for b in mathjax_blocks)
+    omc_tail = html_lib.escape(_truncate(omc_output, max_chars=4000), quote=False)
+
+    test_desc_html = ""
+    if (test_description or "").strip():
+        test_desc_html = (
+            "\n  &lt;h2&gt;Test Description&lt;/h2&gt;\n"
+            f"  &lt;p&gt;{test_description}&lt;/p&gt;\n"
+        )
+
+    reference_html = ""
+    reference_inner_html = build_reference_section_html(
+        report_name=os.path.basename(report_path),
+        reference_summary=reference_description,
+        reference_code=reference_code,
+        caller_file=caller_file,
+        helper_modules=(__name__, values_match.__module__),
+    )
+    if reference_inner_html:
+        reference_html = (
+            "\n  &lt;h2&gt;Reference&lt;/h2&gt;\n"
+            f"  {reference_inner_html}\n"
+        )
+
+    html = f"""&lt;!doctype html&gt;
+&lt;html lang='en'&gt;
+&lt;head&gt;
+  &lt;meta charset='utf-8' /&gt;
+  &lt;title&gt;{model_name} report&lt;/title&gt;
+  &lt;style&gt;
+    body {{ font-family: Segoe UI, Arial, sans-serif; margin: 24px; }}
+    code, pre {{ background: #f6f8fa; padding: 2px 4px; }}
+    pre {{ padding: 12px; overflow-x: auto; }}
+    table {{ border-collapse: collapse; width: 100%; margin: 12px 0; }}
+    th, td {{ border: 1px solid #ddd; padding: 8px; }}
+    th {{ background: #f0f0f0; }}
+    .status-pass {{ color: #0a6; font-weight: bold; }}
+    .status-fail {{ color: #c00; font-weight: bold; }}
+  &lt;/style&gt;
+  &lt;script&gt;
+    // NOTE: In JavaScript string literals, a single backslash starts an escape.
+    // MathJax expects the *literal* delimiters "\\(" and "\\)", so we must
+    // emit "\\\\(" and "\\\\)" here.
+    window.MathJax = {{ tex: {{ inlineMath: [['$','$'], ['\\\\(','\\\\)']] }} }};
+  &lt;/script&gt;
+  &lt;script defer src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js'&gt;&lt;/script&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;h1&gt;{model_name} — Test Report&lt;/h1&gt;
+  &lt;p&gt;Generated: {datetime.now().isoformat(timespec='seconds')}&lt;/p&gt;
+  &lt;p&gt;Status: &lt;span class='status-{status.lower()}'&gt;{status}&lt;/span&gt;&lt;/p&gt;
+
+  {provenance_html}
+
+  {test_desc_html}
+
+  &lt;h2&gt;Mathematical Model&lt;/h2&gt;
+  {mathjax_html}
+
+  {reference_html}
+
+  {extra_html}
+
+  &lt;h2&gt;Input Test Parameters&lt;/h2&gt;
+  &lt;table&gt;
+    &lt;thead&gt;&lt;tr&gt;&lt;th&gt;Parameter&lt;/th&gt;&lt;th&gt;Value&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;
+    &lt;tbody&gt;
+      {param_rows}
+    &lt;/tbody&gt;
+  &lt;/table&gt;
+
+  &lt;h2&gt;Results Comparison (Python reference vs OpenModelica)&lt;/h2&gt;
+  {tolerance_html}
+  &lt;table&gt;
+    &lt;thead&gt;
+      &lt;tr&gt;
+        &lt;th&gt;Quantity&lt;/th&gt;
+        &lt;th&gt;Reference&lt;/th&gt;
+        &lt;th&gt;OpenModelica&lt;/th&gt;
+        &lt;th&gt;Abs error&lt;/th&gt;
+        &lt;th&gt;Rel error&lt;/th&gt;
+        &lt;th&gt;Result&lt;/th&gt;
+      &lt;/tr&gt;
+    &lt;/thead&gt;
+    &lt;tbody&gt;
+      {rows}
+    &lt;/tbody&gt;
+  &lt;/table&gt;
+
+  &lt;h2&gt;OpenModelica Output (tail)&lt;/h2&gt;
+  &lt;pre&gt;{omc_tail}&lt;/pre&gt;
+
+&lt;/body&gt;
+&lt;/html&gt;
+"""
+
+    with open(report_path, "w", encoding="utf-8") as f:
+        f.write(html)
+
+
+# -----------------------------------------------------------------------------
+# Simple 1D series solver for steady-state conduction with k(T_avg)
+# -----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ConstGSegment:
+    """Segment with constant thermal conductance G (W/K)."""
+
+    G: float
+    name: str = ""
+
+    def __post_init__(self) -&gt; None:
+        _require_positive(G=self.G)
+
+    def next_temperature(self, T_in: float, Q: float) -&gt; float:
+        _validate_trial(T_in, Q)
+        result = T_in - Q / self.G
+        if result &lt; 0:
+            raise AttainableFlowError("Heat flow exceeds the positive-temperature segment range.")
+        return result
+
+    def _f(self, T_in: float, T_out: float, Q: float) -&gt; float:
+        return self.G * (T_in - T_out) - Q
+
+    def _residual_tolerance(self, T_in: float, T_out: float, Q: float) -&gt; float:
+        return _flow_residual_tolerance(T_in, T_out, Q, self.G)
+
+
+class AttainableFlowError(ValueError):
+    pass
+
+
+def _require_positive(**values: float) -&gt; None:
+    for name, value in values.items():
+        if not math.isfinite(value) or value &lt;= 0:
+            raise ValueError(f"{name} must be finite and positive.")
+
+
+def _require_nonnegative(**values: float) -&gt; None:
+    for name, value in values.items():
+        if not math.isfinite(value) or value &lt; 0:
+            raise ValueError(f"{name} must be finite and nonnegative.")
+
+
+def _validate_trial(T_in: float, Q: float) -&gt; None:
+    _require_nonnegative(T_in=T_in, Q=Q)
+
+
+def _flow_residual_tolerance(T_in: float, T_out: float, Q: float, conductance: float, rel_tol: float = 1e-12) -&gt; float:
+    tolerance = rel_tol * Q + 8.0 * math.ulp(Q) + conductance * (math.ulp(T_in) + math.ulp(T_out))
+    _require_nonnegative(residual_tolerance=tolerance)
+    return tolerance
+
+
+def _segment_residual_tolerance(
+    residual: Callable[[float, float, float], float], T_in: float, T_out: float, Q: float,
+    *, roundoff_only: bool = False,
+) -&gt; float:
+    segment = getattr(residual, "__self__", None)
+    tolerance = getattr(segment, "_roundoff_tolerance" if roundoff_only else "_residual_tolerance", None)
+    return tolerance(T_in, T_out, Q) if tolerance is not None else 1e-12 * Q
+
+
+def _solve_segment_temperature(
+    residual: Callable[[float, float, float], float], T_in: float, Q: float, span: float
+) -&gt; float:
+    _validate_trial(T_in, Q)
+    _require_positive(bracket_span_K=span)
+
+    def evaluate(T_out: float) -&gt; float:
+        value = residual(T_in, T_out, Q)
+        if not math.isfinite(value):
+            raise ValueError("Segment residual must be finite.")
+        return value
+
+    if Q == 0:
+        if evaluate(T_in) != 0:
+            raise RuntimeError("Segment has a nonzero residual at zero flow.")
+        return T_in
+    hi = T_in
+    lo_limit = max(0.0, T_in - span)
+    step = min(1.0, T_in - lo_limit)
+    lo = max(lo_limit, hi - step)
+    g_lo = evaluate(lo)
+    derivative = getattr(getattr(residual, "__self__", None), "_flow_derivative", None)
+    for _ in range(80):
+        if g_lo &gt;= 0:
+            break
+        if derivative is not None:
+            d_lo, d_hi = derivative(T_in, lo), derivative(T_in, hi)
+            if not math.isfinite(d_lo) or not math.isfinite(d_hi):
+                raise ValueError("Segment flow derivative must be finite.")
+            if d_lo &gt; 0 and d_hi &lt; 0:
+                peak_lo, peak_hi = lo, hi
+                for _ in range(200):
+                    peak_mid = peak_lo + 0.5 * (peak_hi - peak_lo)
+                    if peak_mid == peak_lo or peak_mid == peak_hi:
+                        break
+                    d_mid = derivative(T_in, peak_mid)
+                    if not math.isfinite(d_mid):
+                        raise ValueError("Segment flow derivative must be finite.")
+                    if d_mid &gt; 0:
+                        peak_lo = peak_mid
+                    else:
+                        peak_hi = peak_mid
+                peak = max((peak_lo, peak_hi), key=evaluate)
+                g_peak = evaluate(peak)
+                if g_peak &gt;= 0:
+                    lo, g_lo = peak, g_peak
+                    break
+        if lo == lo_limit:
+            break
+        step *= 2
+        lo = max(lo_limit, T_in - step)
+        g_lo = evaluate(lo)
+    if g_lo &lt; 0:
+        if lo == 0:
+            raise AttainableFlowError("Heat flow exceeds the positive-temperature segment range.")
+        raise RuntimeError("Segment root is not bracketed within bracket_span_K.")
+    if evaluate(hi) &gt;= 0:
+        raise RuntimeError("Segment root has an invalid upper bracket.")
+    for _ in range(250):
+        mid = lo + 0.5 * (hi - lo)
+        g_mid = evaluate(mid)
+        if abs(g_mid) &lt;= _segment_residual_tolerance(residual, T_in, mid, Q, roundoff_only=True):
+            return mid
+        if mid == lo or mid == hi:
+            break
+        if g_mid &gt;= 0:
+            lo = mid
+        else:
+            hi = mid
+    raise RuntimeError("Segment root failed residual convergence.")
+
+
+@dataclass(frozen=True)
+class KSegment:
+    """Segment with Q = k(T_avg)*A/L*(T_in - T_out)."""
+
+    L: float
+    A: float
+    k_fun: Callable[[float], float]
+    name: str = ""
+    bracket_span_K: float = 2000.0
+
+    def __post_init__(self) -&gt; None:
+        _require_positive(L=self.L, A=self.A, bracket_span_K=self.bracket_span_K)
+
+    def _g(self, T_in: float, T_out: float, Q: float) -&gt; float:
+        T_avg = 0.5 * (T_in + T_out)
+        k = self.k_fun(T_avg)
+        _require_positive(k=k)
+        G = k * self.A / self.L
+        return G * (T_in - T_out) - Q
+
+    def next_temperature(self, T_in: float, Q: float) -&gt; float:
+        return _solve_segment_temperature(self._g, T_in, Q, self.bracket_span_K)
+
+    def _residual_tolerance(self, T_in: float, T_out: float, Q: float) -&gt; float:
+        k = self.k_fun(0.5 * (T_in + T_out))
+        _require_positive(k=k)
+        return _flow_residual_tolerance(T_in, T_out, Q, k * self.A / self.L)
+
+    def _roundoff_tolerance(self, T_in: float, T_out: float, Q: float) -&gt; float:
+        k = self.k_fun(0.5 * (T_in + T_out))
+        _require_positive(k=k)
+        return _flow_residual_tolerance(T_in, T_out, Q, k * self.A / self.L, 0.0)
+
+
+def _solve_series_heat_flow_shooting(
+    segments: Sequence[object],
+    *,
+    T_hot: float,
+    T_cold: float,
+    abs_tol_T: float = 1e-9,
+    max_iter: int = 200,
+) -&gt; float:
+    """Solve steady-state heat flow for a 1D series chain.
+
+    The chain is assumed ordered from hot boundary to cold boundary.
+    Returns Q (&gt;0 if T_hot &gt; T_cold).
+    """
+
+    _require_nonnegative(T_hot=T_hot, T_cold=T_cold, abs_tol_T=abs_tol_T)
+    if not segments:
+        raise ValueError("Series chain must contain at least one segment.")
+    if not isinstance(max_iter, int) or max_iter &lt;= 0:
+        raise ValueError("max_iter must be a positive integer.")
+    if T_hot == T_cold:
+        for seg in segments:
+            seg.next_temperature(T_hot, 0.0)
+        return 0.0
+
+    direction = 1.0
+    if T_hot &lt; T_cold:
+        T_hot, T_cold = T_cold, T_hot
+        segments = tuple(reversed(segments))
+        direction = -1.0
+
+    def shooting_residual(Q: float) -&gt; tuple[float, float]:
+        T = T_hot
+        for seg in segments[:-1]:
+            T_next = seg.next_temperature(T, Q)
+            if not math.isfinite(T_next) or not 0 &lt;= T_next &lt;= T:
+                raise ValueError("Segment returned a nonphysical temperature.")
+            residual = getattr(seg, "_f", getattr(seg, "_g", None))
+            if residual is not None:
+                error = residual(T, T_next, Q)
+                if not math.isfinite(error) or abs(error) &gt; _segment_residual_tolerance(residual, T, T_next, Q):
+                    raise RuntimeError("Series segment failed residual validation.")
+            T = T_next
+        last = segments[-1]
+        residual = getattr(last, "_f", getattr(last, "_g", None))
+        if residual is not None:
+            error = residual(T, T_cold, Q)
+            if not math.isfinite(error):
+                raise ValueError("Boundary segment residual must be finite.")
+            return error, _segment_residual_tolerance(residual, T, T_cold, Q)
+        endpoint = last.next_temperature(T, Q)
+        if not math.isfinite(endpoint) or not 0 &lt;= endpoint &lt;= T:
+            raise ValueError("Segment returned a nonphysical temperature.")
+        temperature_tolerance = min(abs_tol_T, 1e-12 * (T_hot - T_cold))
+        return endpoint - T_cold, max(temperature_tolerance, math.ulp(endpoint) + math.ulp(T_cold))
+
+    def trial_residual(Q: float) -&gt; tuple[float, float]:
+        try:
+            return shooting_residual(Q)
+        except AttainableFlowError:
+            return -math.inf, 0.0
+
+    Q_lo = 0.0
+    Q_hi = 1.0
+    for _ in range(80):
+        if trial_residual(Q_hi)[0] &lt;= 0:
+            break
+        Q_hi *= 2.0
+    else:
+        raise RuntimeError("Series heat flow is not bracketed.")
+
+    for _ in range(max_iter):
+        Q_mid = 0.5 * (Q_lo + Q_hi)
+        error, tolerance = trial_residual(Q_mid)
+        if math.isfinite(error) and abs(error) &lt;= tolerance:
+            return direction * Q_mid
+        if error &gt; 0:
+            Q_lo = Q_mid
+        else:
+            Q_hi = Q_mid
+
+    raise RuntimeError(f"Series heat flow failed convergence: Q bracket [{Q_lo}, {Q_hi}], boundary residual {error}, tolerance {tolerance}.")
+
+
+def _solve_linear_system(matrix: list[list[float]], rhs: list[float]) -&gt; list[float]:
+    size = len(rhs)
+    rows = [row[:] + [value] for row, value in zip(matrix, rhs)]
+    for column in range(size):
+        pivot = max(range(column, size), key=lambda index: abs(rows[index][column]))
+        rows[column], rows[pivot] = rows[pivot], rows[column]
+        divisor = rows[column][column]
+        if not math.isfinite(divisor) or divisor == 0:
+            raise RuntimeError("Coupled network Jacobian is singular.")
+        for index in range(column + 1, size):
+            factor = rows[index][column] / divisor
+            for entry in range(column + 1, size + 1):
+                rows[index][entry] -= factor * rows[column][entry]
+    solution = [0.0] * size
+    for index in range(size - 1, -1, -1):
+        solution[index] = (rows[index][size] - math.fsum(rows[index][column] * solution[column] for column in range(index + 1, size))) / rows[index][index]
+    if any(not math.isfinite(value) for value in solution):
+        raise RuntimeError("Coupled network Newton step is nonfinite.")
+    return solution
+
+
+def _solve_coupled_series_heat_flow(
+    segments: Sequence[object], *, T_hot: float, T_cold: float, max_iter: int = 200
+) -&gt; tuple[float, list[float]]:
+    count = len(segments)
+    span = T_hot - T_cold
+    _require_positive(temperature_span=span)
+    residuals = [getattr(segment, "_f", getattr(segment, "_g", None)) for segment in segments]
+    if any(residual is None for residual in residuals):
+        raise RuntimeError("Coupled network requires explicit segment residuals.")
+
+    def evaluate(fractions: list[float]) -&gt; tuple[list[float], list[float]]:
+        temperatures = [T_hot] + [T_cold + span * value for value in fractions] + [T_cold]
+        if any(not math.isfinite(value) or not T_cold &lt;= value &lt;= T_hot for value in temperatures):
+            raise RuntimeError("Coupled network temperatures are outside the positive boundary interval.")
+        if any(left &lt; right for left, right in zip(temperatures, temperatures[1:])):
+            raise RuntimeError("Coupled network temperatures are not ordered.")
+        flows = [residual(temperatures[index], temperatures[index + 1], 0.0) for index, residual in enumerate(residuals)]
+        if any(not math.isfinite(value) or value &lt; 0 for value in flows):
+            raise ValueError("Coupled network segment flows must be finite and nonnegative.")
+        return temperatures, flows
+
+    def verified_flow(temperatures: list[float], flows: list[float], flow: float) -&gt; float | None:
+        tolerances = [_segment_residual_tolerance(residual, temperatures[index], temperatures[index + 1], flow) for index, residual in enumerate(residuals)]
+        low = max(value - tolerance for value, tolerance in zip(flows, tolerances))
+        high = min(value + tolerance for value, tolerance in zip(flows, tolerances))
+        if low &gt; high:
+            return None
+        candidate = low + 0.5 * (high - low)
+        if not math.isfinite(candidate) or candidate &lt;= 0:
+            return None
+        for index, residual in enumerate(residuals):
+            error = residual(temperatures[index], temperatures[index + 1], candidate)
+            if not math.isfinite(error) or abs(error) &gt; _segment_residual_tolerance(residual, temperatures[index], temperatures[index + 1], candidate):
+                return None
+        return candidate
+
+    fractions = [1.0 - index / count for index in range(1, count)]
+    temperatures, flows = evaluate(fractions)
+    if any(value == 0 for value in flows):
+        raise RuntimeError("Coupled network initial flow is not resolvable.")
+    flow_scale = 1.0 / math.fsum(1.0 / value for value in flows) * count
+    _require_positive(flow_scale=flow_scale)
+    scaled_flow = 1.0
+    for _ in range(max_iter):
+        temperatures, flows = evaluate(fractions)
+        flow = scaled_flow * flow_scale
+        candidate = verified_flow(temperatures, flows, flow)
+        if candidate is not None:
+            return candidate, temperatures
+        errors = [(value - flow) / flow_scale for value in flows]
+        merit = max(abs(value) for value in errors)
+        matrix = [[0.0] * count for _ in range(count)]
+        for index, residual in enumerate(residuals):
+            for endpoint in (index, index + 1):
+                if endpoint == 0 or endpoint == count:
+                    continue
+                temperature = temperatures[endpoint]
+                step = math.ulp(1.0)**(1.0 / 3.0) * max(1.0, abs(temperature))
+                low = max(T_cold, temperature - step)
+                high = min(T_hot, temperature + step)
+                if low == high:
+                    raise RuntimeError("Coupled network derivative interval is not resolvable.")
+                left, right = temperatures[index], temperatures[index + 1]
+                upper = residual(high, right, 0.0) if endpoint == index else residual(left, high, 0.0)
+                lower = residual(low, right, 0.0) if endpoint == index else residual(left, low, 0.0)
+                derivative = (upper - lower) / (high - low)
+                if not math.isfinite(derivative):
+                    raise ValueError("Coupled network flow derivative must be finite.")
+                matrix[index][endpoint - 1] = derivative * span / flow_scale
+            matrix[index][-1] = -1.0
+        delta = _solve_linear_system(matrix, [-value for value in errors])
+        alpha = 1.0
+        nodes = [1.0] + fractions + [0.0]
+        changes = [0.0] + delta[:-1] + [0.0]
+        for index in range(count):
+            difference = changes[index] - changes[index + 1]
+            if difference &lt; 0:
+                alpha = min(alpha, 0.99 * (nodes[index] - nodes[index + 1]) / -difference)
+        if delta[-1] &lt; 0:
+            alpha = min(alpha, 0.99 * scaled_flow / -delta[-1])
+        for _ in range(60):
+            proposed = [value + alpha * change for value, change in zip(fractions, delta[:-1])]
+            proposed_flow = scaled_flow + alpha * delta[-1]
+            new_temperatures, new_flows = evaluate(proposed)
+            qualified = verified_flow(new_temperatures, new_flows, proposed_flow * flow_scale)
+            if qualified is not None:
+                return qualified, new_temperatures
+            new_merit = max(abs(value / flow_scale - proposed_flow) for value in new_flows)
+            if new_merit &lt; merit:
+                fractions, scaled_flow = proposed, proposed_flow
+                break
+            alpha *= 0.5
+        else:
+            raise RuntimeError("Coupled network line search failed residual convergence.")
+    raise RuntimeError("Coupled network failed residual convergence.")
+
+
+def solve_series_heat_flow(
+    segments: Sequence[object], *, T_hot: float, T_cold: float,
+    abs_tol_T: float = 1e-9, max_iter: int = 200,
+) -&gt; float:
+    try:
+        return _solve_series_heat_flow_shooting(segments, T_hot=T_hot, T_cold=T_cold, abs_tol_T=abs_tol_T, max_iter=max_iter)
+    except RuntimeError:
+        if max_iter &lt;= 1 or any(type(segment) not in (ConstGSegment, KSegment, RadCondSegment, TempDepRadCondSegment) for segment in segments):
+            raise
+        if T_hot &lt; T_cold:
+            flow, _ = _solve_coupled_series_heat_flow(tuple(reversed(segments)), T_hot=T_cold, T_cold=T_hot, max_iter=max_iter)
+            return -flow
+        flow, _ = _solve_coupled_series_heat_flow(segments, T_hot=T_hot, T_cold=T_cold, max_iter=max_iter)
+        return flow
+
+
+@dataclass(frozen=True)
+class RadCondSegment:
+    """Segment with parallel linear conduction + radiation.
+
+    Implements:
+      Q = G*(T_in - T_out) + Gr*sigma*(T_in^4 - T_out^4)
+    """
+
+    G: float
+    Gr: float
+    sigma: float
+    name: str = ""
+    bracket_span_K: float = 2000.0
+
+    def __post_init__(self) -&gt; None:
+        _require_nonnegative(G=self.G, Gr=self.Gr, sigma=self.sigma)
+        _require_positive(bracket_span_K=self.bracket_span_K)
+        if self.G == 0 and (self.Gr == 0 or self.sigma == 0):
+            raise ValueError("Segment must have positive conductance or radiation.")
+
+    def _f(self, T_in: float, T_out: float, Q: float) -&gt; float:
+        radiation_conductance = self.Gr * self.sigma * (T_in + T_out) * (T_in**2 + T_out**2)
+        return (self.G + radiation_conductance) * (T_in - T_out) - Q
+
+    def _residual_tolerance(self, T_in: float, T_out: float, Q: float) -&gt; float:
+        conductance = self.G + 4.0 * self.Gr * self.sigma * max(T_in, T_out)**3
+        return _flow_residual_tolerance(T_in, T_out, Q, conductance)
+
+    def _roundoff_tolerance(self, T_in: float, T_out: float, Q: float) -&gt; float:
+        conductance = self.G + 4.0 * self.Gr * self.sigma * max(T_in, T_out)**3
+        return _flow_residual_tolerance(T_in, T_out, Q, conductance, 0.0)
+
+    def next_temperature(self, T_in: float, Q: float) -&gt; float:
+        return _solve_segment_temperature(self._f, T_in, Q, self.bracket_span_K)
+
+
+@dataclass(frozen=True)
+class TempDepRadCondSegment:
+    """Series segment with temperature-dependent radiation + conduction properties.
+
+    This mirrors the Modelica MLI gap model where, for each gap:
+      eps = clamp(eps_a + eps_b*T_mean + eps_c*T_mean^2)
+      Gr  = A*eps/(2-eps)
+      dg  = n_layers * dg_k * T_mean^dg_m
+      Gc  = dg*A
+      Q   = Gc*(T_in - T_out) + Gr*sigma*(T_in^4 - T_out^4)
+
+    Note: Properties are evaluated at T_mean=(T_in+T_out)/2, which makes the per-gap
+    equation nonlinear in T_out.
+    """
+
+    A: float
+    n_layers: int
+    sigma: float
+    eps_a: float
+    eps_b: float
+    eps_c: float
+    dg_k: float
+    dg_m: float
+    eps_min: float = 1e-6
+    eps_max: float = 0.999999
+    name: str = ""
+    bracket_span_K: float = 2000.0
+
+    def __post_init__(self) -&gt; None:
+        _require_positive(A=self.A, sigma=self.sigma, bracket_span_K=self.bracket_span_K)
+        _require_nonnegative(dg_k=self.dg_k)
+        if not isinstance(self.n_layers, int) or self.n_layers &lt;= 0:
+            raise ValueError("n_layers must be a positive integer.")
+        if not 0 &lt; self.eps_min &lt;= self.eps_max &lt; 1:
+            raise ValueError("Emissivity bounds must satisfy 0 &lt; eps_min &lt;= eps_max &lt; 1.")
+        if any(not math.isfinite(v) for v in (self.eps_a, self.eps_b, self.eps_c, self.dg_m)):
+            raise ValueError("Temperature-dependent coefficients must be finite.")
+
+    def _clamp_eps(self, eps: float) -&gt; float:
+        return min(self.eps_max, max(self.eps_min, eps))
+
+    def _conductances(self, T_in: float, T_out: float) -&gt; tuple[float, float]:
+        T_mean = 0.5 * (T_in + T_out)
+        eps_raw = self.eps_a + self.eps_b * T_mean + self.eps_c * T_mean * T_mean
+        if not math.isfinite(eps_raw):
+            raise ValueError("Emissivity polynomial must be finite.")
+        eps = self._clamp_eps(eps_raw)
+        Gr = self.A * eps / (2.0 - eps)
+        dg_base = self.dg_k * (max(1e-12, T_mean) ** self.dg_m)
+        dg = dg_base * float(self.n_layers)
+        Gc = dg * self.A
+        return Gc, Gr
+
+    def _f(self, T_in: float, T_out: float, Q: float) -&gt; float:
+        Gc, Gr = self._conductances(T_in, T_out)
+        radiation_conductance = Gr * self.sigma * (T_in + T_out) * (T_in**2 + T_out**2)
+        return (Gc + radiation_conductance) * (T_in - T_out) - Q
+
+    def _flow_derivative(self, T_in: float, T_out: float) -&gt; float:
+        Gc, Gr = self._conductances(T_in, T_out)
+        mean = 0.5 * (T_in + T_out)
+        eps_raw = self.eps_a + self.eps_b * mean + self.eps_c * mean**2
+        eps = self._clamp_eps(eps_raw)
+        eps_derivative = 0.5 * (self.eps_b + 2.0 * self.eps_c * mean) if self.eps_min &lt; eps_raw &lt; self.eps_max else 0.0
+        Gr_derivative = 2.0 * self.A * eps_derivative / (2.0 - eps)**2
+        Gc_derivative = 0.5 * Gc * self.dg_m / mean if mean &gt; 1e-12 else 0.0
+        power_difference = (T_in - T_out) * (T_in + T_out) * (T_in**2 + T_out**2)
+        return Gc_derivative * (T_in - T_out) - Gc + self.sigma * (Gr_derivative * power_difference - 4.0 * Gr * T_out**3)
+
+    def _residual_tolerance(self, T_in: float, T_out: float, Q: float) -&gt; float:
+        Gc, Gr = self._conductances(T_in, T_out)
+        conductance = Gc + 4.0 * Gr * self.sigma * max(T_in, T_out)**3
+        return _flow_residual_tolerance(T_in, T_out, Q, conductance)
+
+    def _roundoff_tolerance(self, T_in: float, T_out: float, Q: float) -&gt; float:
+        Gc, Gr = self._conductances(T_in, T_out)
+        conductance = Gc + 4.0 * Gr * self.sigma * max(T_in, T_out)**3
+        return _flow_residual_tolerance(T_in, T_out, Q, conductance, 0.0)
+
+    def next_temperature(self, T_in: float, Q: float) -&gt; float:
+        return _solve_segment_temperature(self._f, T_in, Q, self.bracket_span_K)
+</code></pre></details>
+<details><summary>Imported helper implementation snapshot: src/modelica_reviewer/cleanup.py</summary><p>Report-generation text snapshot SHA-256: 9b81dffb251a4b302d96b122f7a22009243fc6206c582310f009ad645974e344</p><pre><code>"""Cleanup utilities for OpenModelica-generated artifacts.
+
+OpenModelica simulations generate a large number of compilation artifacts
+(*.c, *.o, *.exe, *_res.mat, etc.) in the current working directory.
+
+For this repository we want the Modelica library directory to remain clean after
+tests, so this module provides a best-effort cleanup that targets common OMC
+outputs while avoiding source files (e.g. *.mo).
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import os
+import shutil
+from dataclasses import dataclass
+from typing import List, Sequence
+
+
+@dataclass(frozen=True)
+class CleanupResult:
+    deleted_files: List[str]
+    deleted_dirs: List[str]
+
+
+_DELETE_FILE_PATTERNS: Sequence[str] = (
+    # Result files
+    "*_res.mat",
+    "*_res.csv",
+    "*_info.json",
+    "*_init.xml",
+    "*_JacA.bin",
+    # Jacobian dumps (solver debugging / caching)
+    "*_Jac*.bin",
+    # Generated build scripts / metadata
+    "*.makefile",
+    "*_makefile",
+    "*.libs",
+    "*.o",
+    "*.obj",
+)
+
+_DELETE_DIR_PATTERNS: Sequence[str] = (
+    "*_build",
+)
+
+
+def _matches_any(name: str, patterns: Sequence[str]) -&gt; bool:
+    return any(fnmatch.fnmatch(name, pat) for pat in patterns)
+
+
+def clean_openmodelica_artifacts(
+    modelica_dir: str,
+    *,
+    recursive: bool = True,
+    dry_run: bool = False,
+) -&gt; CleanupResult:
+    """Delete common OpenModelica-generated build artifacts under ``modelica_dir``.
+
+    This is a best-effort cleanup. If a file cannot be deleted (e.g. locked),
+    it is skipped.
+    """
+
+    deleted_files: List[str] = []
+    deleted_dirs: List[str] = []
+
+    if not modelica_dir or not os.path.isdir(modelica_dir):
+        return CleanupResult(deleted_files=deleted_files, deleted_dirs=deleted_dirs)
+
+    # Directories first (walk bottom-up so we can remove empty dirs cleanly)
+    if recursive:
+        for root, dirs, files in os.walk(modelica_dir, topdown=False):
+            # Skip our own report outputs; they are part of the test deliverables.
+            # (This also avoids accidentally deleting anything under tests/reports.)
+            rel_root = os.path.relpath(root, modelica_dir)
+            if rel_root.replace("\\", "/").startswith("tests/reports"):
+                continue
+
+            for d in list(dirs):
+                if _matches_any(d, _DELETE_DIR_PATTERNS):
+                    full = os.path.join(root, d)
+                    if dry_run:
+                        deleted_dirs.append(full)
+                        continue
+                    try:
+                        shutil.rmtree(full)
+                        deleted_dirs.append(full)
+                    except OSError:
+                        pass
+
+            for f in files:
+                if _matches_any(f, _DELETE_FILE_PATTERNS):
+                    full = os.path.join(root, f)
+                    # Never delete Modelica sources even if patterns would match.
+                    if full.lower().endswith(".mo"):
+                        continue
+                    if dry_run:
+                        deleted_files.append(full)
+                        continue
+                    try:
+                        os.remove(full)
+                        deleted_files.append(full)
+                    except OSError:
+                        pass
+    else:
+        for name in os.listdir(modelica_dir):
+            full = os.path.join(modelica_dir, name)
+            if os.path.isdir(full) and _matches_any(name, _DELETE_DIR_PATTERNS):
+                if dry_run:
+                    deleted_dirs.append(full)
+                    continue
+                try:
+                    shutil.rmtree(full)
+                    deleted_dirs.append(full)
+                except OSError:
+                    pass
+            if os.path.isfile(full) and _matches_any(name, _DELETE_FILE_PATTERNS):
+                if full.lower().endswith(".mo"):
+                    continue
+                if dry_run:
+                    deleted_files.append(full)
+                    continue
+                try:
+                    os.remove(full)
+                    deleted_files.append(full)
+                except OSError:
+                    pass
+
+    return CleanupResult(deleted_files=deleted_files, deleted_dirs=deleted_dirs)
+
+
+__all__ = ["CleanupResult", "clean_openmodelica_artifacts"]
+</code></pre></details>
+<details><summary>Imported helper implementation snapshot: src/modelica_reviewer/config.py</summary><p>Report-generation text snapshot SHA-256: f7475e6481f75dd111682e9f5c7e0e15856e82b6ca7eeaa657688479ab790e30</p><pre><code>"""Configuration and constants for the Modelica reviewer / test harness.
+
+This repository intentionally keeps the Python side lightweight.
+
+Most values can be overridden via environment variables.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+from pathlib import Path
+
+
+def _env_int(name: str, default: int) -&gt; int:
+    raw = os.getenv(name)
+    try:
+        return default if raw is None else int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
+
+
+def _env_float(name: str, default: float) -&gt; float:
+    raw = os.getenv(name)
+    try:
+        value = default if raw is None else float(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a number, got {raw!r}") from exc
+    if not math.isfinite(value) or value &lt; 0:
+        raise ValueError(f"{name} must be finite and nonnegative, got {value!r}")
+    return value
+
+
+def validate_tolerances(abs_tol: float, rel_tol: float) -&gt; None:
+    if any(not math.isfinite(value) or value &lt; 0 for value in (abs_tol, rel_tol)):
+        raise ValueError("Comparison tolerances must be finite and nonnegative.")
+
+
+def values_match(a: float, b: float, abs_tol: float, rel_tol: float) -&gt; bool:
+    validate_tolerances(abs_tol, rel_tol)
+    if not math.isfinite(a) or not math.isfinite(b):
+        return False
+    scale = max(abs(a), abs(b))
+    if scale == 0:
+        return True
+    return abs(a / scale - b / scale) &lt;= abs_tol / scale + rel_tol
+
+
+# --- OpenModelica invocation controls ---
+# OpenModelica simulations often include C-code generation + compilation.
+# On Windows this can take a while, so we:
+# - provide configurable timeouts
+# - emit periodic “still running” heartbeats
+OMC_CHECK_TIMEOUT_S = _env_int("MODEL_REVIEWER_OMC_CHECK_TIMEOUT_S", 60)
+OMC_SIM_TIMEOUT_S = _env_int("MODEL_REVIEWER_OMC_SIM_TIMEOUT_S", 180)
+OMC_HEARTBEAT_INTERVAL_S = _env_int("MODEL_REVIEWER_OMC_HEARTBEAT_INTERVAL_S", 15)
+
+
+# --- Modelica package location ---
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+_modelica_override = os.getenv("MODEL_REVIEWER_MODELICA_DIR")
+MODELICA_DIR = str(
+    Path(_modelica_override).expanduser().resolve()
+    if _modelica_override
+    else _REPOSITORY_ROOT / "CryogenicHeatExchange"
+)
+if not Path(MODELICA_DIR, "package.mo").is_file():
+    source = "MODEL_REVIEWER_MODELICA_DIR" if _modelica_override else "repository layout"
+    raise ValueError(
+        f"Invalid Modelica package directory from {source}: {MODELICA_DIR!r}; "
+        "expected package.mo"
+    )
+
+
+# --- Metric extraction controls ---
+# Some internal tooling uses a fixed-size `metrics` vector.
+TEST_METRICS_COUNT = _env_int("MODEL_REVIEWER_TEST_METRICS_COUNT", 6)
+if TEST_METRICS_COUNT &lt;= 0:
+    raise ValueError("MODEL_REVIEWER_TEST_METRICS_COUNT must be positive.")
+METRICS_ABS_TOL = _env_float("MODEL_REVIEWER_METRICS_ABS_TOL", 1e-9)
+METRICS_REL_TOL = _env_float("MODEL_REVIEWER_METRICS_REL_TOL", 1e-6)
+
+
+# --- OpenModelica path discovery ---
+# Check multiple common locations.
+POSSIBLE_OMC_PATHS = [
+    r"C:\\Program Files\\OpenModelica1.25.0-64bit\\bin\\omc.exe",
+    r"C:\\Program Files\\OpenModelica\\bin\\omc.exe",
+    r"C:\\OpenModelica\\bin\\omc.exe",
+    "/usr/bin/omc",  # Linux
+    "/opt/openmodelica/bin/omc",  # Linux alternative
+    "omc",  # If in PATH
+]
+
+
+__all__ = [
+    "OMC_CHECK_TIMEOUT_S",
+    "OMC_SIM_TIMEOUT_S",
+    "OMC_HEARTBEAT_INTERVAL_S",
+    "MODELICA_DIR",
+    "TEST_METRICS_COUNT",
+    "METRICS_ABS_TOL",
+    "METRICS_REL_TOL",
+    "POSSIBLE_OMC_PATHS",
+]
+</code></pre></details>
+<details><summary>Imported helper implementation snapshot: src/modelica_reviewer/omc.py</summary><p>Report-generation text snapshot SHA-256: 2de645445b1dc47c1827fe6861e678660eda3100f4e276b765b6768b8da24962</p><pre><code>"""Helpers for strict, isolated OpenModelica compiler execution."""
+
+from __future__ import annotations
+
+import atexit
+import logging
+import os
+import re
+import shutil
+import signal
+import subprocess
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterator, List, Optional, Tuple
+
+from . import config
+from .result_csv import parse_final_values
+
+logger = logging.getLogger(__name__)
+_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
+_RUN_DIRECTORIES: set[str] = set()
+
+
+def _to_posix_path(path: str) -&gt; str:
+    return (path or "").replace("\\", "/")
+
+
+def _mos_string(value: str) -&gt; str:
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    escaped = escaped.replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t")
+    return f'"{escaped}"'
+
+
+def _validate_model_name(model_name: str) -&gt; str:
+    if not _IDENTIFIER_RE.fullmatch(model_name or ""):
+        raise ValueError(f"Invalid qualified Modelica identifier: {model_name!r}")
+    return model_name
+
+
+def _sanitize_file_prefix(prefix: str, max_len: int = 120) -&gt; str:
+    safe = re.sub(r"[^A-Za-z0-9_]+", "_", (prefix or "").strip()).strip("_")
+    return (safe or "run")[:max_len]
+
+
+def find_omc_path() -&gt; Optional[str]:
+    override = os.getenv("MODEL_REVIEWER_OMC_PATH")
+    if override:
+        candidate = Path(override).expanduser()
+        if candidate.is_file():
+            return str(candidate.resolve())
+        return None
+    for path in config.POSSIBLE_OMC_PATHS:
+        if path == "omc":
+            resolved = shutil.which("omc")
+            if resolved:
+                return resolved
+        elif os.path.isfile(path):
+            return path
+    return None
+
+
+OMC_PATH = find_omc_path()
+
+
+@dataclass(frozen=True)
+class OmcProcessResult:
+    command: Tuple[str, ...]
+    cwd: str
+    exit_code: Optional[int]
+    timed_out: bool
+    stdout: str
+    stderr: str
+    started_at: float
+    ended_at: float
+
+    @property
+    def output(self) -&gt; str:
+        return self.stdout + self.stderr
+
+
+@dataclass(frozen=True)
+class OmcSimulationResult:
+    result_file: str
+    simulation_options: str
+    messages: str
+    expected_final_time: float
+
+
+@dataclass(frozen=True)
+class SimulationExecution:
+    process: OmcProcessResult
+    simulation: OmcSimulationResult
+    run_directory: str
+    csv_path: str
+    start_timestamp: float
+    actual_final_time: float
+
+    @property
+    def omc_output(self) -&gt; str:
+        return self.process.output
+
+    def __iter__(self) -&gt; Iterator[str]:
+        yield self.omc_output
+        yield self.csv_path
+
+    def cleanup(self) -&gt; None:
+        _cleanup_run_directory(self.run_directory)
+
+    def __enter__(self) -&gt; "SimulationExecution":
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -&gt; None:
+        self.cleanup()
+
+
+class OmcExecutionError(RuntimeError):
+    def __init__(self, message: str, process: Optional[OmcProcessResult] = None):
+        super().__init__(message)
+        self.process = process
+
+
+def _cleanup_run_directory(run_directory: str) -&gt; None:
+    _RUN_DIRECTORIES.discard(run_directory)
+    shutil.rmtree(run_directory, ignore_errors=True)
+
+
+def _cleanup_all_run_directories() -&gt; None:
+    for run_directory in tuple(_RUN_DIRECTORIES):
+        _cleanup_run_directory(run_directory)
+
+
+atexit.register(_cleanup_all_run_directories)
+
+
+def _attach_process_tree(proc: subprocess.Popen[str]) -&gt; None:
+    if os.name != "nt":
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    class BasicLimits(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_int64),
+            ("PerJobUserTimeLimit", ctypes.c_int64),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class IoCounters(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_uint64) for name in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount",
+        )]
+
+    class ExtendedLimits(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", BasicLimits), ("IoInfo", IoCounters),
+            ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    job = kernel.CreateJobObjectW(None, None)
+    if not job:
+        raise ctypes.WinError(ctypes.get_last_error())
+    limits = ExtendedLimits()
+    limits.BasicLimitInformation.LimitFlags = 0x2000
+    try:
+        if not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not kernel.AssignProcessToJobObject(job, int(proc._handle)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    except BaseException:
+        kernel.CloseHandle(job)
+        _kill_process_tree(proc)
+        raise
+    proc._modelica_job = job
+
+
+def _release_process_tree(proc: subprocess.Popen[str]) -&gt; None:
+    job = getattr(proc, "_modelica_job", None)
+    if os.name == "nt" and job:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.CloseHandle(job)
+        proc._modelica_job = None
+
+
+def _kill_process_tree(proc: subprocess.Popen[str]) -&gt; None:
+    try:
+        if os.name == "nt":
+            if getattr(proc, "_modelica_job", None):
+                _release_process_tree(proc)
+                return
+            killed = subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+            if killed.returncode != 0 and proc.poll() is None:
+                proc.kill()
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
+def _decode_process_output(value: str | bytes | None) -&gt; str:
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value or ""
+
+
+def _communicate_after_timeout(
+    proc: subprocess.Popen[str], exc: subprocess.TimeoutExpired
+) -&gt; Tuple[str, str]:
+    _kill_process_tree(proc)
+    try:
+        stdout, stderr = proc.communicate(timeout=10)
+    except (subprocess.SubprocessError, OSError) as drain_error:
+        stdout = getattr(drain_error, "stdout", None) or exc.stdout
+        stderr = getattr(drain_error, "stderr", None) or exc.stderr
+        for stream in (proc.stdout, proc.stderr):
+            if stream is not None:
+                stream.close()
+    return _decode_process_output(stdout), _decode_process_output(stderr)
+
+
+def _execute_omc_script(
+    script_content: str,
+    timeout_seconds: int,
+    run_directory: str,
+) -&gt; OmcProcessResult:
+    started_at = time.time()
+    if not OMC_PATH:
+        return OmcProcessResult((), run_directory, None, False, "", "OpenModelica Compiler not found.", started_at, time.time())
+
+    script_path = os.path.join(run_directory, "run.mos")
+    with open(script_path, "w", encoding="utf-8", newline="\n") as script_file:
+        script_file.write(script_content)
+
+    command = (OMC_PATH, script_path)
+    creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
+    proc: Optional[subprocess.Popen[str]] = None
+    heartbeat_stop = threading.Event()
+
+    def heartbeat() -&gt; None:
+        while not heartbeat_stop.wait(config.OMC_HEARTBEAT_INTERVAL_S):
+            logger.info(
+                "OMC still running... elapsed=%ss (timeout=%ss)",
+                int(time.time() - started_at),
+                timeout_seconds,
+            )
+
+    heartbeat_thread: Optional[threading.Thread] = None
+    try:
+        proc = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=run_directory,
+            creationflags=creationflags,
+            start_new_session=os.name != "nt",
+        )
+        _attach_process_tree(proc)
+        if config.OMC_HEARTBEAT_INTERVAL_S &gt; 0:
+            heartbeat_thread = threading.Thread(target=heartbeat, daemon=True)
+            heartbeat_thread.start()
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout_seconds)
+            return OmcProcessResult(command, run_directory, proc.returncode, False, stdout or "", stderr or "", started_at, time.time())
+        except subprocess.TimeoutExpired as exc:
+            stdout, stderr = _communicate_after_timeout(proc, exc)
+            return OmcProcessResult(command, run_directory, proc.returncode, True, stdout or "", stderr or "", started_at, time.time())
+    except OSError as exc:
+        if proc is not None:
+            _kill_process_tree(proc)
+        return OmcProcessResult(command, run_directory, None, False, "", str(exc), started_at, time.time())
+    except KeyboardInterrupt:
+        if proc is not None:
+            _kill_process_tree(proc)
+        raise
+    finally:
+        if proc is not None:
+            _release_process_tree(proc)
+        heartbeat_stop.set()
+        if heartbeat_thread is not None:
+            heartbeat_thread.join(timeout=1)
+
+
+def _run_omc_script(script_content: str, timeout_seconds: int) -&gt; str:
+    run_directory = tempfile.mkdtemp(prefix="modelica-reviewer-")
+    try:
+        result = _execute_omc_script(script_content, timeout_seconds, run_directory)
+        if result.timed_out:
+            return "Error: OMC timed out.\n" + result.output
+        if result.exit_code is None:
+            return "Error: " + result.stderr
+        return result.output
+    finally:
+        shutil.rmtree(run_directory, ignore_errors=True)
+
+
+def _absolute_load_file(path: str) -&gt; str:
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        candidate = Path(config.MODELICA_DIR, candidate)
+    candidate = candidate.resolve()
+    if not candidate.is_file():
+        raise FileNotFoundError(f"Modelica load file not found: {candidate}")
+    return f"loadFile({_mos_string(_to_posix_path(str(candidate)))});\n"
+
+
+def _package_load_script(extra_load_files: Optional[List[str]]) -&gt; str:
+    package_file = Path(config.MODELICA_DIR, "package.mo").resolve()
+    loads = "".join(_absolute_load_file(path) for path in (extra_load_files or []))
+    return f"loadModel(Modelica);\nloadFile({_mos_string(_to_posix_path(str(package_file)))});\n{loads}"
+
+
+def _ensure_process_success(process: OmcProcessResult) -&gt; None:
+    if process.timed_out:
+        raise OmcExecutionError("OpenModelica execution timed out.", process)
+    if process.exit_code is None:
+        raise OmcExecutionError("OpenModelica compiler is unavailable: " + process.stderr, process)
+    if process.exit_code != 0:
+        raise OmcExecutionError(
+            f"OpenModelica exited with status {process.exit_code}.\n{process.output}",
+            process,
+        )
+    if _omc_output_has_fatal_error(process.output):
+        raise OmcExecutionError("OpenModelica reported a fatal diagnostic.\n" + process.output, process)
+
+
+def _parse_simulation_result(output: str) -&gt; OmcSimulationResult:
+    result_match = re.search(r'resultFile\s*=\s*"([^"]*)"', output)
+    options_match = re.search(r'simulationOptions\s*=\s*"([^"]*)"', output)
+    messages_match = re.search(r'messages\s*=\s*"(.*?)"\s*,\s*timeFrontend', output, re.DOTALL)
+    if not result_match or not options_match:
+        raise OmcExecutionError("OpenModelica did not return a complete SimulationResult.\n" + output)
+    result_file = result_match.group(1)
+    if not result_file:
+        raise OmcExecutionError("OpenModelica returned an empty simulation result file.\n" + output)
+
+    options = options_match.group(1)
+    stop_matches = re.findall(r"stopTime\s*=\s*([-+0-9.eE]+)", options)
+    if not stop_matches:
+        raise OmcExecutionError("SimulationResult does not declare stopTime.\n" + output)
+    expected_final_time = float(stop_matches[-1])
+    simflags_match = re.search(r"simflags\s*=\s*'([^']*)'", options)
+    if simflags_match:
+        overrides = re.findall(r"(?:^|,)stopTime=([-+0-9.eE]+)", simflags_match.group(1))
+        if overrides:
+            expected_final_time = float(overrides[-1])
+    if not config.values_match(expected_final_time, expected_final_time, 0.0, 0.0):
+        raise OmcExecutionError("SimulationResult stopTime must be finite.")
+    return OmcSimulationResult(result_file, options, messages_match.group(1) if messages_match else "", expected_final_time)
+
+
+def _simulation_script(
+    model_name: str,
+    extra_load_files: Optional[List[str]],
+    prefix: str,
+    simflags: Optional[str],
+) -&gt; str:
+    model_name = _validate_model_name(model_name)
+    simflags_arg = "" if not simflags else f", simflags={_mos_string(simflags)}"
+    return (
+        _package_load_script(extra_load_files)
+        + f"simulate({model_name}, outputFormat=\"csv\", fileNamePrefix={_mos_string(prefix)}{simflags_arg});\n"
+        + "getErrorString();\n"
+    )
+
+
+def simulate_modelica_model_by_name_csv(
+    model_name: str,
+    extra_load_files: Optional[List[str]] = None,
+    file_name_prefix: Optional[str] = None,
+    simflags: Optional[str] = None,
+) -&gt; SimulationExecution:
+    prefix = _sanitize_file_prefix(file_name_prefix or model_name)
+    run_directory = tempfile.mkdtemp(prefix=f"modelica-reviewer-{prefix}-")
+    _RUN_DIRECTORIES.add(run_directory)
+    try:
+        process = _execute_omc_script(
+            _simulation_script(model_name, extra_load_files, prefix, simflags),
+            config.OMC_SIM_TIMEOUT_S,
+            run_directory,
+        )
+        _ensure_process_success(process)
+        simulation = _parse_simulation_result(process.output)
+        csv_path = os.path.join(run_directory, f"{prefix}_res.csv")
+        if not os.path.isfile(csv_path) or os.path.getsize(csv_path) == 0:
+            raise OmcExecutionError(f"Fresh result CSV was not produced: {csv_path}", process)
+        if os.path.getmtime(csv_path) + 1e-6 &lt; process.started_at:
+            raise OmcExecutionError(f"Result CSV predates this simulation: {csv_path}", process)
+        parsed = parse_final_values(csv_path, ["time"])
+        tolerance = max(1e-9, abs(simulation.expected_final_time) * 1e-7)
+        if abs(parsed.final_time - simulation.expected_final_time) &gt; tolerance:
+            raise OmcExecutionError(
+                f"Simulation stopped at {parsed.final_time}, expected {simulation.expected_final_time}.",
+                process,
+            )
+        return SimulationExecution(
+            process,
+            simulation,
+            run_directory,
+            csv_path,
+            process.started_at,
+            parsed.final_time,
+        )
+    except Exception:
+        _cleanup_run_directory(run_directory)
+        raise
+
+
+def check_modelica_model_by_name(model_name: str, extra_load_files: Optional[List[str]] = None) -&gt; str:
+    model_name = _validate_model_name(model_name)
+    script = _package_load_script(extra_load_files) + f"checkModel({model_name});\ngetErrorString();\n"
+    return _run_omc_script(script, config.OMC_CHECK_TIMEOUT_S)
+
+
+def simulate_modelica_model_by_name(model_name: str, extra_load_files: Optional[List[str]] = None) -&gt; str:
+    execution = simulate_modelica_model_by_name_csv(model_name, extra_load_files)
+    return execution.omc_output
+
+
+def check_modelica_file(file_path: str, package_name: Optional[str] = None) -&gt; str:
+    path = Path(file_path).resolve()
+    if not path.is_file():
+        return f"Error: File {file_path} does not exist."
+    base_name = _validate_model_name(path.stem)
+    model_name = _validate_model_name(f"{package_name}.{base_name}" if package_name else base_name)
+    script = f"loadFile({_mos_string(_to_posix_path(str(path)))});\ncheckModel({model_name});\ngetErrorString();\n"
+    return _run_omc_script(script, config.OMC_CHECK_TIMEOUT_S)
+
+
+def run_modelica_simulation(file_path: str, package_name: Optional[str] = None) -&gt; str:
+    path = Path(file_path).resolve()
+    if not path.is_file():
+        return f"Error: File {file_path} does not exist."
+    base_name = _validate_model_name(path.stem)
+    model_name = _validate_model_name(f"{package_name}.{base_name}" if package_name else base_name)
+    script = f"loadFile({_mos_string(_to_posix_path(str(path)))});\nsimulate({model_name});\ngetErrorString();\n"
+    return _run_omc_script(script, config.OMC_SIM_TIMEOUT_S)
+
+
+def _omc_output_has_fatal_error(output: str) -&gt; bool:
+    if not output:
+        return False
+    return (
+        any(marker in output for marker in ("[Syntax Error]", "[Error]", "Error:", "error:", "FAILED", "Failed", "failed"))
+        or bool(re.search(r"\bLOG_\w+\s*\|\s*(?:error|fatal)\b|\bfatal error\b|\bERROR:", output, flags=re.IGNORECASE))
+    )
+
+
+def _omc_output_is_timeout(output: str) -&gt; bool:
+    return "Error: OMC timed out." in (output or "")
+
+
+__all__ = [
+    "OMC_PATH",
+    "OmcExecutionError",
+    "OmcProcessResult",
+    "OmcSimulationResult",
+    "SimulationExecution",
+    "check_modelica_file",
+    "run_modelica_simulation",
+    "check_modelica_model_by_name",
+    "simulate_modelica_model_by_name",
+    "simulate_modelica_model_by_name_csv",
+    "_omc_output_has_fatal_error",
+    "_omc_output_is_timeout",
+]
+</code></pre></details>
+<details><summary>Imported helper implementation snapshot: src/modelica_reviewer/report_metadata.py</summary><p>Report-generation text snapshot SHA-256: 90e08c7accd1c0fc39692b641c220fde7fc3b4344dad4f39b3f003d11c88de2c</p><pre><code>"""Canonical metadata for HTML component-test reports.
+
+This module is the single source of truth for report-level explanatory text used by:
+
+- runtime HTML generation (`tools/component_tests/component_test_utils.py`)
+- archived report normalization utilities in `tools/`
+
+Keys are matched case-insensitively against report filenames.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import os
+import re
+
+
+@dataclass(frozen=True)
+class ReportMetadata:
+    description: str
+    reference: str = ""
+
+
+def _norm(name: str) -&gt; str:
+    return os.path.basename(name).strip().lower()
+
+
+_DESCRIPTIONS: dict[str, str] = {
+    "Al_Conductor_1100_Test.html": (
+        "Steady-state one-dimensional conduction through an Aluminum 1100 bar of known length, width, and thickness between two fixed boundary temperatures. "
+        "The conductivity uses the NIST 1100 Aluminum log-polynomial fit over its 4–300 K equation range, and the default heat flow integrates that conductivity across the boundary-temperature interval. "
+        "The report compares the midpoint diagnostic, effective conductivity, conductance, and resulting heat flow against an independent quadrature reference."
+    ),
+    "Al_Conductor_6061_Test.html": (
+        "Steady-state one-dimensional conduction through an Aluminum 6061 bar between fixed hot and cold boundary temperatures. "
+        "The physical setup is a simple bar conduction problem with prescribed geometry and no internal dynamics, so the Modelica result should match the analytic Fourier-law prediction when the same piecewise Aluminum 6061 conductivity fit is evaluated at the mean temperature."
+    ),
+    "Al_Conductor_Nodal_1100_Apiezon_Test.html": (
+        "A discretized nodal model of an Al1100 strap with Apiezon N interface layers at both ends to represent contact resistance between the strap and the boundary hardware. "
+        "Physically, the test is a one-dimensional series thermal path made of grease layers plus multiple aluminum segments, all carrying the same steady-state heat flow between fixed hot and cold temperatures. "
+        "The report checks that the total heat leak predicted by the Modelica nodal network matches the independently solved series network in Python."
+    ),
+    "Al_Conductor_Nodal_1100_Test.html": (
+        "A discretized nodal model of an Al1100 strap split into multiple constant-conductivity segments between fixed hot and cold boundaries. "
+        "This is still the same physical one-dimensional steady conduction problem as the lumped bar test, but represented as a chain of thermal nodes and segment conductors instead of a single element. "
+        "The purpose is to confirm that the nodal implementation reproduces the expected total steady-state heat flow for the same geometry and temperature difference."
+    ),
+    "Al_Conductor_Nodal_6061_Apiezon_Test.html": (
+        "A discretized nodal model of an Aluminum 6061 strap with Apiezon N interface layers at both ends to represent finite thermal contact resistance. "
+        "The physical system is a series thermal network composed of end grease layers and intermediate aluminum strap segments, all spanning fixed hot and cold temperatures. "
+        "The test checks the net steady-state heat leak through the full series path rather than only an individual segment property."
+    ),
+    "Al_Conductor_Nodal_6061_Test.html": (
+        "A discretized nodal model of an Aluminum 6061 strap with temperature-dependent conductivity evaluated segment-by-segment between fixed hot and cold boundaries. "
+        "Physically, the strap is treated as a one-dimensional distributed conductor whose internal node temperatures settle so that the same heat flow passes through every segment. "
+        "The Python reference solves the equivalent series problem and the report compares the total steady-state heat flow."
+    ),
+    "Al_Foil_MLI_Test.html": (
+        "Multi-layer insulation represented as a stack of radiating foil sheets between a warm boundary and a cold boundary. "
+        "Each gap is treated with a parallel-plate gray-surface radiation approximation, so the test isolates the radiative shielding effect of adding layers while holding the geometry and emissivity assumptions fixed. "
+        "The report verifies that the total heat leak follows the expected dependence on effective radiative conductance and layer count."
+    ),
+    "Al_Heat_Capacitor_1100_Test.html": (
+        "Transient heating of a lumped Aluminum 1100 thermal mass with temperature-dependent heat capacity, connected to a hot boundary through a finite thermal resistance. "
+        "Physically, this is a first-order thermal charging problem: heat flows in through the resistor while the body temperature rises and its stored energy increases according to m·Cp(T). "
+        "The report checks both the final temperature trajectory and the consistency between integrated heat input and stored thermal energy."
+    ),
+    "Al_Heat_Capacitor_6061_Test.html": (
+        "Transient heating of a lumped Aluminum 6061 thermal mass driven from a hot boundary through a finite thermal resistance. "
+        "The physical behavior is that of a single thermal node with temperature-dependent heat capacity, so the body warms gradually as heat is deposited into the mass. "
+        "The test validates the final temperature and energy balance against an independent Python integration of the same lumped thermal model."
+    ),
+    "ApiezonN_Heat_Conductor_Test.html": (
+        "Steady-state planar conduction through a thin Apiezon N grease layer of known thickness and area between two fixed temperatures. "
+        "This represents an interface material rather than a structural bar, so the relevant physics is through-thickness conduction across a thin bond line. "
+        "The report compares conductivity, conductance, and heat flow against the analytic plane-wall conduction formula using the same k(T) correlation as the Modelica component."
+    ),
+    "Coolcat_2_NW_MLI_Empirical_Test.html": (
+        "Coolcat 2 NW multilayer insulation represented by a steady-state, three-term heat-flux correlation between fixed-temperature boundaries. "
+        "The RUAG catalogue prints the heat-flux data as greater-than thresholds; the provisional calibration treats three thresholds as equality targets. "
+        "The report compares Modelica against the Python correlation and those threshold targets, and checks area/design-factor scaling, flow reversal, equality, and connector conservation."
+    ),
+    "Coolcat_2_NW_MLI_Network_Test.html": (
+        "Coolcat 2 NW spacered MLI represented as a one-dimensional stack of foil layers between a hot boundary and a cold boundary. "
+        "Adjacent layers are coupled by identical gaps, each modeled as a parallel combination of radiation exchange between gray surfaces and spacer conduction through an effective gap conductance, so the overall heat leak emerges from a nonlinear distributed network rather than a single algebraic formula. "
+        "The Modelica test ramps the boundaries from a common initial temperature to avoid fragile initialization and then runs long enough for the internal foil heat capacities to settle near steady state before comparison with vendor performance points."
+    ),
+    "CRYOMECH_AL230_Test.html": (
+        "A fixed-temperature thermal bath is connected to the Cryomech AL230 cold-head port, and the cryocooler enable input is stepped ON after initialization. "
+        "Physically, this samples the cooler's fitted cooling-power curve at a known cold-head temperature while avoiding extra system dynamics beyond the enable transition. "
+        "The report explicitly checks the manufacturer-marked 60 W at 30 K (60 Hz) and 50 W at 30 K (50 Hz) ratings, along with an independent Python evaluation of the vendor-fit performance curve."
+    ),
+    "CRYOMECH_AL600_Test.html": (
+        "A fixed-temperature thermal bath is connected to the Cryomech AL600 cold-head port, and the cryocooler enable input is stepped ON after initialization. "
+        "The physical intent is to probe the cooler as a temperature-dependent heat sink at a prescribed operating point, so the only quantity under test is the fitted cooling power delivered at the chosen cold-head temperature. "
+        "The report compares the Modelica port heat flow to an independent Python evaluation of the same fitted performance curve."
+    ),
+    "Cryomech_PT60_CP103_Test.html": (
+        "Fixed-temperature thermal baths sample the Cryomech PT60 with CP103 compressor at representative points on both the 50 Hz and 60 Hz manufacturer curves, including their certified 80 K capacities. "
+        "Additional 100 K cases verify the documented engineering extrapolation that scales the Cryomech PT90 curve shape to the selected PT60 capacity at 80 K, while a disabled case verifies zero heat flow."
+    ),
+    "CRYOMECH_PT90_Test.html": (
+        "A lumped thermal mass starts warm and is connected to the Cryomech PT90 cryocooler through a finite contact resistance while a constant parasitic heat load is applied. "
+        "Unlike the fixed-bath cryocooler tests, this is a physically meaningful cool-down transient: the load, contact resistance, and cooler curve interact until the system approaches a steady operating temperature where absorbed cooling balances the parasitic load. "
+        "The report focuses on whether the load temperature rate has decayed to a very small value by the end of the run, which demonstrates that the model has reached a near-steady cryogenic operating point."
+    ),
+    "CRYOTEL_GT_Test.html": (
+        "A fixed-temperature thermal bath is connected to the Cryotel GT cold-head port and the enable input is stepped ON after initialization. "
+        "Physically, the test samples the cryocooler's fitted cooling-power map at a known cold-head temperature with minimal surrounding system dynamics. "
+        "The report checks that the simulated heat extraction at the port matches an independent Python evaluation of the same performance fit."
+    ),
+    "Cu_Heat_Capacitor_Test.html": (
+        "Transient heating of a lumped copper thermal mass with the NIST 4–300 K heat-capacity fit, connected to a hot boundary through a finite thermal resistance. "
+        "The report checks energy storage against an independent trajectory calculation and compares the Modelica heat capacity with fixed NIST-correlation regression values at six temperatures."
+    ),
+    "Cu_Heat_Conductor_Test.html": (
+        "Steady-state one-dimensional conduction through a copper bar between fixed hot and cold temperatures, checking all five NIST RRR-specific conductivity fits and the default RRR=150. "
+        "The report compares mean-temperature conductivity, overall conductance, and heat flow against the NIST fit and Fourier-law reference."
+    ),
+    "Cu_Straps_Nodal_Test.html": (
+        "A discretized nodal model of a copper strap with Apiezon N interface layers at both ends to represent contact resistance between the strap and attached hardware. "
+        "The complete thermal path is therefore a series network of grease layers plus copper segments carrying a common steady-state heat flow between fixed hot and cold temperatures. "
+        "The report compares the total predicted heat leak, not just individual segment conductances, against an independent Python series-network solution."
+    ),
+    "Cu_Straps_Test.html": (
+        "Steady-state one-dimensional conduction through a copper strap element between fixed boundary temperatures using the strap conductivity correlation. "
+        "The setup is equivalent to a bar-conduction test with strap geometry, and the report checks conductivity, conductance, and heat flow against the analytic conduction law."
+    ),
+    "G10_Conductor_Nodal_Normal_Test.html": (
+        "A discretized nodal model of a G10 conductor in the normal material direction between fixed hot and cold boundaries. "
+        "Physically, the temperature drop is distributed over multiple segments rather than collapsed into a single mean-temperature element, so the nodal chain better reflects a distributed conductor while still representing a one-dimensional steady conduction problem. "
+        "The report compares the total heat flow against an equivalent reference constructed from the same per-segment physics."
+    ),
+    "G10_Conductor_Nodal_Warp_Test.html": (
+        "A discretized nodal model of a G10 conductor in the warp material direction between fixed hot and cold boundaries. "
+        "The physical setup is again a one-dimensional distributed conduction path, but using the directional warp conductivity correlation appropriate for anisotropic G10 material. "
+        "The report checks that the nodal implementation produces the expected overall steady-state heat flow within the tolerance appropriate for the chosen reference approximation."
+    ),
+    "G10_Conductor_Normal_Test.html": (
+        "Steady-state one-dimensional conduction through a G10 bar in the normal material direction between fixed hot and cold boundary temperatures. "
+        "The test isolates anisotropic material behavior by checking the normal-direction conductivity correlation, resulting conductance, and heat flow for a simple bar geometry with no transient dynamics."
+    ),
+    "G10_Conductor_Test.html": (
+        "Steady-state one-dimensional conduction through a G10 bar between fixed hot and cold boundary temperatures using the G10 conductivity correlation. "
+        "The physical situation is a simple bar conduction problem with prescribed geometry and a temperature-dependent thermal conductivity evaluated at the mean bar temperature. "
+        "The report checks that the simulated conductivity, conductance, and heat flow follow the expected Fourier-law behavior for the documented G10 material fit."
+    ),
+    "G10_Conductor_Warp_Test.html": (
+        "Steady-state one-dimensional conduction through a G10 bar in the warp material direction between fixed hot and cold boundary temperatures. "
+        "This test mirrors the normal-direction case but exercises the warp-direction conductivity correlation, confirming that the directional G10 material model produces the correct conductance and heat leak for a simple bar geometry."
+    ),
+    "G10_Heat_Capacitor_Test.html": (
+        "Transient heating of a lumped G10 thermal mass with temperature-dependent heat capacity, connected to a hot boundary through a thermal resistance. "
+        "The physical behavior is that of a single thermal storage element whose temperature rises as energy is deposited, with the rate governed by both the driving resistance and the changing Cp(T). "
+        "The report validates the final temperature response and energy accounting against an independent Python reference."
+    ),
+    "G10_supports_Test.html": (
+        "Steady-state conduction through a G10 structural support element of specified geometry between fixed warm and cold boundaries. "
+        "Physically, the support behaves as a parasitic conductive heat leak path in a cryogenic structure, so the report verifies the resulting conductance and heat flow against the same analytic conduction relation used to interpret such supports in system models."
+    ),
+    "Heat_Conductor_Nodal_Test.html": (
+        "A discretized nodal conduction model with constant thermal conductivity between fixed hot and cold boundaries. "
+        "This is the simplest possible distributed one-dimensional conduction benchmark: a chain of identical linear segments that should reproduce the same total heat flow as the closed-form constant-k bar equation."
+    ),
+    "Invar36_Conductor_Test.html": (
+        "Steady-state one-dimensional conduction through an Invar 36 bar between fixed hot and cold temperatures. "
+        "The report checks the temperature-dependent Invar conductivity correlation, resulting conductance, and net heat flow against the corresponding analytic conduction law for the same geometry."
+    ),
+    "Indium_Conductor_Test.html": (
+        "Steady-state one-dimensional conduction through solid polycrystalline indium between fixed-temperature boundaries, covering cryogenic, peak-conductivity, mid-range, and near-melting conditions. "
+        "The report checks mean temperature, conductance, and heat flow against an independently interpolated Ho-Powell-Liley conductivity table, including reversed heat-flow direction and isothermal interpolation probes."
+    ),
+    "LEYBOLD_140T_Test.html": (
+        "A fixed-temperature thermal bath is connected to the Leybold 140T cold-head port and the cryocooler is enabled after initialization. "
+        "This probes the fitted Leybold performance map at a single prescribed operating temperature, so the physical quantity under test is the cooling power absorbed at the cold head. "
+        "The report compares the simulated port heat flow against an independent Python evaluation of the same fitted curve."
+    ),
+    "Min_T_Clamp_Input_Test.html": (
+        "A conditional minimum-temperature clamp boundary that couples a thermal port to a target setpoint temperature only when the external port becomes colder than that setpoint. "
+        "Physically, the component behaves like a protective clamp that turns on a strong thermal link below the threshold and effectively turns off above it. "
+        "The test drives the port slightly below the setpoint and verifies the resulting heat flow in the active state."
+    ),
+    "Min_T_Clamp_Param_Test.html": (
+        "A parameterized minimum-temperature clamp that activates a strong thermal connection to an internal fixed temperature only when the external port temperature falls below the setpoint. "
+        "The physical purpose is to prevent a node from cooling below a prescribed minimum by switching in a low-resistance thermal path when needed. "
+        "The report checks the active-state heat flow against the expected ON resistance."
+    ),
+    "MLI_Gap_RadCond_Test.html": (
+        "A direct single-gap MLI verification between fixed hot and cold boundary temperatures. "
+        "The component combines spacer conduction with gray-surface radiation using temperature-dependent emissivity and spacer conductance evaluated at the gap mean temperature. "
+        "The report checks the resulting heat flow against the same closed-form one-gap equation evaluated independently in Python."
+    ),
+    "NodeHeatCapacitor_Test.html": (
+        "Lumped heat-capacity test with constant heat capacity C = m·cp and a constant applied heat input. "
+        "Physically, this is the textbook single-node thermal storage problem with no temperature-dependent material properties, so temperature should rise linearly in time with slope Q_in/C. "
+        "The report verifies that the Modelica component reproduces that exact linear heating behavior."
+    ),
+    "RAD_PARALL_PLATES_Test.html": (
+        "Two large parallel plates exchanging thermal radiation with view factor approximately equal to one. "
+        "The physical setup isolates radiative exchange between diffuse-gray surfaces of known emissivity and area, allowing the effective radiative conductance area and resulting heat flow to be checked against the standard parallel-plate formula."
+    ),
+    "RAD_TO_ENCLOSURE_Test.html": (
+        "Radiation from a gray surface to an isothermal black enclosure at a fixed temperature. "
+        "This is the simplest enclosure-radiation benchmark, where the entire surroundings are treated as a black sink and the expected heat flow is given directly by εAσ(T_hot^4 − T_cold^4)."
+    ),
+    "RAD_TWO_SURFACES_Test.html": (
+        "Radiative exchange between two gray surfaces with specified areas, emissivities, and view factor. "
+        "The physical test represents the general two-surface radiation problem, where the net exchange depends on both surface properties and geometric coupling rather than only on temperatures. "
+        "The report verifies the effective radiative conductance area and resulting heat flow against the standard two-surface radiation equations."
+    ),
+    "SegmentConductor_Test.html": (
+        "Simple linear conduction segment with constant conductivity and prescribed geometry between fixed boundary temperatures. "
+        "This is the most basic bar-conduction benchmark in the library and serves as a sanity check that the component reports G = kA/L and Q = G·ΔT for a constant-k element."
+    ),
+    "SS304_Conductor_Nodal_Test.html": (
+        "A discretized nodal model of a stainless-steel SS304 conductor between fixed hot and cold boundaries. "
+        "Physically, the bar is represented as a distributed one-dimensional chain rather than a single lumped conductor, so the internal temperature gradient is resolved segment-by-segment while carrying a common steady-state heat flow. "
+        "The report compares the total nodal heat leak against an equivalent SS304 reference and documents that small differences are acceptable because the reference is a mean-temperature approximation."
+    ),
+    "SS304_Conductor_Test.html": (
+        "Steady-state one-dimensional conduction through an SS304 bar between fixed hot and cold temperatures using the SS304 conductivity correlation. "
+        "The report checks conductivity, conductance, and heat flow against the analytic Fourier-law reference for the same geometry and boundary temperatures."
+    ),
+    "SS304_Heat_Capacitor_Test.html": (
+        "Transient heating of a lumped SS304 thermal mass with temperature-dependent heat capacity, connected to a hot boundary through a finite thermal resistance. "
+        "The physical system is a single thermal storage node whose temperature and stored energy evolve during heating, and the report compares that behavior to an independent Python reference integration."
+    ),
+    "TEST_CRYOSTAT_Test.html": (
+        "Integration test for a full cryostat thermal chain combining the PT90 cryocooler, copper straps, and an Aluminum 6061 load. "
+        "Physically, this is not a single closed-form component benchmark but a coupled system-level cool-down model in which the cryocooler curve, conductive links, and thermal mass interact through nonlinear temperatures. "
+        "The report emphasizes simulation robustness and physically reasonable temperature bounds so that the assembled cryostat chain can be trusted as an integrated example rather than only as isolated components."
+    ),
+    "Ti6Al4V_Conductor_Nodal_Test.html": (
+        "A discretized nodal model of a Ti-6Al-4V conductor between fixed hot and cold boundaries. "
+        "The physical situation is a one-dimensional distributed conduction path resolved into multiple segments, allowing the internal temperature profile to emerge while the same net heat flow passes through the chain. "
+        "The report compares the total steady-state heat leak against an independently solved series-network reference using the same per-segment conductivity law."
+    ),
+    "Ti6Al4V_Conductor_Test.html": (
+        "Steady-state one-dimensional conduction through a Ti-6Al-4V bar between fixed hot and cold temperatures. "
+        "The report checks the temperature-dependent titanium-alloy conductivity correlation, resulting conductance, and heat flow against the corresponding analytic conduction formula for the same bar geometry."
+    ),
+    "Ti6Al4V_Heat_Capacitor_Test.html": (
+        "Transient heating of a lumped Ti-6Al-4V thermal mass with temperature-dependent heat capacity, connected to a hot boundary through a finite thermal resistance. "
+        "The physical behavior is that of a single thermal storage element warming under a resistive thermal drive, and the report compares the simulated temperature rise and energy balance to an independent Python integration."
+    ),
+    "Zerodur_Conductor_Nodal_Test.html": (
+        "A discretized nodal model of a Zerodur conductor with temperature-dependent conductivity between fixed temperatures. "
+        "Physically, the nodal chain approximates the continuous one-dimensional conduction problem by evaluating conductivity over many local segment mean temperatures rather than at a single global average. "
+        "The report compares the resulting total heat flow to the continuous identity Q = (A/L)·∫k(T)dT, which is the natural reference for strongly temperature-dependent materials."
+    ),
+    "Zerodur_Conductor_Test.html": (
+        "Steady-state one-dimensional conduction through a Zerodur bar between fixed hot and cold temperatures using the Zerodur conductivity correlation. "
+        "The report verifies the corresponding mean-temperature conductivity, conductance, and heat flow against the analytic conduction law for the same geometry."
+    ),
+    "Zerodur_Heat_Capacitor_Test.html": (
+        "Transient heating of a lumped Zerodur thermal mass with temperature-dependent heat capacity, driven from a hot boundary through a thermal resistance. "
+        "The report checks that the final temperature rise and stored thermal energy are consistent with an independent Python reference calculation based on the same Cp(T) data."
+    ),
+    "ZnSe_Heat_Capacitor_Test.html": (
+        "Transient heating of a lumped ZnSe thermal mass with temperature-dependent heat capacity, connected to a hot boundary through a finite thermal resistance. "
+        "The physical test is a single-node thermal charging problem, and the report compares final temperature and energy balance against an independent Python integration of the same lumped model."
+    ),
+    "ZnSe_Conductor_Test.html": (
+        "Steady-state one-dimensional conduction through a ZnSe bar between fixed hot and cold temperatures using the Koenig thermal conductivity correlation. "
+        "The report verifies mean-temperature conductivity, geometry scaling, and heat flow against the analytic conduction law."
+    ),
+}
+
+
+_REFERENCE_OVERRIDES: dict[str, str] = {
+    "Al_Conductor_1100_Test.html": "The reference uses independent composite Simpson quadrature of the NIST 1100 Aluminum log-polynomial conductivity fit with the same endpoint-holding policy, then applies Q = (A/L)·∫k(T)dT.",
+    "Al_Conductor_6061_Test.html": "The reference is computed analytically from Fourier's law using the same Aluminum 6061 conductivity fit evaluated at the mean temperature.",
+    "Al_Conductor_Nodal_1100_Apiezon_Test.html": "The reference is computed by solving the equivalent one-dimensional series network made of constant-G Apiezon N interface layers plus Al1100 conduction segments with temperature-dependent conductivity.",
+    "Al_Conductor_Nodal_1100_Test.html": "The reference is the closed-form constant-conductivity bar result Q = (kA/L)·(T_hot − T_cold), which the nodal chain should reproduce at steady state.",
+    "Al_Conductor_Nodal_6061_Apiezon_Test.html": "The reference is computed from the total series resistance of the Apiezon interface layers plus the Aluminum 6061 conduction path represented in the test model.",
+    "Al_Conductor_Nodal_6061_Test.html": "The reference is computed by solving the equivalent one-dimensional series network using the same per-segment Aluminum 6061 conductivity law as the Modelica nodal model.",
+    "Al_Foil_MLI_Test.html": "The reference is computed analytically from the parallel-plate gray-radiation model used for the foil stack, including the layer-count dependence of the effective radiative conductance.",
+    "Al_Heat_Capacitor_1100_Test.html": "The reference is computed by numerically integrating the same lumped energy balance with the Aluminum 1100 Cp(T) correlation and then comparing final temperature and energy consistency.",
+    "Al_Heat_Capacitor_6061_Test.html": "The reference is computed by numerically integrating the same lumped energy balance with the Aluminum 6061 Cp(T) correlation and then comparing final temperature and energy consistency.",
+    "ApiezonN_Heat_Conductor_Test.html": "The reference is computed analytically from the plane-wall conduction relation Q = kA·ΔT/L using the same Apiezon N conductivity correlation evaluated at the mean layer temperature.",
+    "Coolcat_2_NW_MLI_Empirical_Test.html": "The reference is the direct Python re-evaluation of the same empirical Coolcat heat-flux correlation used by the Modelica component. Selected outputs are compared with catalogue thresholds treated provisionally as equality targets; those comparisons do not validate against exact manufacturer measurements.",
+    "Coolcat_2_NW_MLI_Network_Test.html": "The reference is computed by solving the nonlinear one-dimensional foil-stack network in Python using the same radiation and spacer-conduction link physics that define each Modelica gap.",
+    "CRYOMECH_AL230_Test.html": "The reference includes literal manufacturer-marked AL230 ratings of 60 W at 30 K for 60 Hz and 50 W at 30 K for 50 Hz, plus direct Python evaluations of the fitted cooling-power curve at the remaining test temperatures.",
+    "CRYOMECH_AL600_Test.html": "The reference is a direct Python evaluation of the Cryomech AL600 fitted cooling-power curve at the prescribed cold-head temperature.",
+    "Cryomech_PT60_CP103_Test.html": "The 33–80 K reference values are digitized points from the July 28, 2025 PT60/CP103 manufacturer capacity curves. Values above 80 K independently apply the documented PT90 curve ratio to the certified PT60 capacity at 80 K.",
+    "CRYOMECH_PT90_Test.html": "The acceptance criterion is not a closed-form heat-flow value. Instead, the reference is the requirement that the final load temperature-rate magnitude remain below the prescribed threshold, demonstrating near-steady operation.",
+    "CRYOTEL_GT_Test.html": "The reference is a direct Python evaluation of the Cryotel GT fitted cooling-power curve at the prescribed cold-head temperature.",
+    "Cu_Heat_Capacitor_Test.html": "The energy reference numerically integrates the NIST copper Cp(T) log-polynomial. Fixed values at 4, 15, 20, 50, 100, and 300 K independently anchor the coefficient transcription.",
+    "Cu_Heat_Conductor_Test.html": "The reference applies Fourier's law with the NIST OFHC copper conductivity fit for each selected RRR (50, 100, 150, 300, 500); regression also confirms the default RRR is 150.",
+    "Cu_Straps_Nodal_Test.html": "The reference is computed by solving the equivalent one-dimensional series network of Apiezon N interface layers plus copper segments using the same per-segment conduction law as the Modelica strap model.",
+    "Cu_Straps_Test.html": "The reference is computed analytically from Fourier's law using the strap conductivity correlation evaluated at the mean strap temperature.",
+    "G10_Conductor_Nodal_Normal_Test.html": "The reference is an equivalent one-dimensional G10 normal-direction conduction calculation used to predict the total steady-state heat flow of the nodal chain.",
+    "G10_Conductor_Nodal_Warp_Test.html": "The reference is an equivalent one-dimensional G10 warp-direction conduction calculation used to predict the total steady-state heat flow of the nodal chain.",
+    "G10_Conductor_Normal_Test.html": "The reference is computed analytically from Fourier's law using the G10 normal-direction conductivity correlation evaluated at the mean temperature.",
+    "G10_Conductor_Test.html": "The reference is computed analytically from the mathematical model shown above.",
+    "G10_Conductor_Warp_Test.html": "The reference is computed analytically from Fourier's law using the G10 warp-direction conductivity correlation evaluated at the mean temperature.",
+    "G10_Heat_Capacitor_Test.html": "The reference is computed by numerically integrating the same lumped energy balance with the G10 Cp(T) correlation and then comparing final temperature and energy consistency.",
+    "G10_supports_Test.html": "The reference is computed analytically from the same conduction law and geometry used to interpret the G10 support as a parasitic heat-leak path.",
+    "Heat_Conductor_Nodal_Test.html": "The reference is the closed-form constant-k conduction result Q = (kA/L)·(T_hot − T_cold), which the nodal chain should reproduce at steady state.",
+    "Invar36_Conductor_Test.html": "The reference is computed analytically from Fourier's law using the Invar 36 conductivity correlation evaluated at the mean temperature.",
+    "Indium_Conductor_Test.html": "The Python reference independently applies piecewise-linear interpolation to the published Ho-Powell-Liley indium conductivity table, checks the mean-temperature element through G = kA/L and Q = G·ΔT, and reports the difference from the exact integral of the same interpolant as a non-gating approximation note.",
+    "LEYBOLD_140T_Test.html": "The reference is a direct Python evaluation of the Leybold 140T fitted cooling-power curve at the prescribed cold-head temperature.",
+    "Min_T_Clamp_Input_Test.html": "The reference is computed from the active clamp resistance and the imposed temperature difference between the port and setpoint when the clamp turns on.",
+    "Min_T_Clamp_Param_Test.html": "The reference is computed from the active clamp resistance and the imposed temperature difference between the port and the internal fixed-temperature setpoint.",
+    "MLI_Gap_RadCond_Test.html": "The reference is a direct Python evaluation of the MLI gap equation using the same emissivity clamp, spacer-conduction power law, and Stefan-Boltzmann radiation term.",
+    "NodeHeatCapacitor_Test.html": "The reference is the exact linear heating solution T(t) = T0 + (Q_in/C)·t for a lumped node with constant heat capacity.",
+    "RAD_PARALL_PLATES_Test.html": "The reference is computed analytically from the standard diffuse-gray parallel-plate radiation formulas for effective conductance area and net heat flow.",
+    "RAD_TO_ENCLOSURE_Test.html": "The reference is computed analytically from Q = εAσ(T_hot^4 − T_cold^4) for radiation to an isothermal black enclosure.",
+    "RAD_TWO_SURFACES_Test.html": "The reference is computed analytically from the standard two-surface diffuse-gray radiation equations using the specified emissivities, areas, and view factor.",
+    "SegmentConductor_Test.html": "The reference is the exact constant-conductivity relation G = kA/L and Q = G·(T_hot − T_cold).",
+    "SS304_Conductor_Nodal_Test.html": "The reference uses an equivalent single SS304 conductor evaluated at representative temperature conditions; small differences are expected because the nodal chain resolves the distributed temperature profile.",
+    "SS304_Conductor_Test.html": "The reference is computed analytically from Fourier's law using the SS304 conductivity correlation evaluated at the mean temperature.",
+    "SS304_Heat_Capacitor_Test.html": "The reference is computed by numerically integrating the same lumped energy balance with the SS304 Cp(T) correlation and then comparing final temperature and energy consistency.",
+    "TEST_CRYOSTAT_Test.html": "This integration test does not target a single analytic number. Instead, the reference criteria are successful simulation completion and physically plausible temperature bounds for the assembled cryostat chain.",
+    "Ti6Al4V_Conductor_Nodal_Test.html": "The reference is computed by solving the equivalent one-dimensional series network using the same per-segment Ti-6Al-4V conductivity law as the Modelica nodal model.",
+    "Ti6Al4V_Conductor_Test.html": "The reference is computed analytically from Fourier's law using the Ti-6Al-4V conductivity correlation evaluated at the mean temperature.",
+    "Ti6Al4V_Heat_Capacitor_Test.html": "The reference is computed by numerically integrating the same lumped energy balance with the Ti-6Al-4V Cp(T) correlation and then comparing final temperature and energy consistency.",
+    "Zerodur_Conductor_Nodal_Test.html": "The reference uses the continuous one-dimensional conduction identity Q = (A/L)·∫k(T)dT, while the nodal chain approximates that integral segment-by-segment.",
+    "Zerodur_Conductor_Test.html": "The reference is computed analytically from Fourier's law using the Zerodur conductivity correlation evaluated at the mean temperature.",
+    "Zerodur_Heat_Capacitor_Test.html": "The reference is computed by numerically integrating the same lumped energy balance with the Zerodur Cp(T) correlation and then comparing final temperature and energy consistency.",
+    "ZnSe_Heat_Capacitor_Test.html": "The reference is computed by numerically integrating the same lumped energy balance with the ZnSe Cp(T) correlation and then comparing final temperature and energy consistency.",
+    "ZnSe_Conductor_Test.html": "The reference evaluates the Koenig quartic conductivity correlation at the mean temperature, then computes G = kA/L and Q = G(T_hot - T_cold).",
+}
+
+
+def _derive_reference(description: str) -&gt; str:
+    s = (description or "").strip()
+    if not s:
+        return ""
+    if re.search(r"\banalytic\b|\bFourier\b|\bclosed-form\b", s, flags=re.IGNORECASE):
+        return "The reference is computed analytically from the mathematical model shown above."
+    return "The reference is computed in Python using the same governing equations or correlations as the Modelica component."
+
+
+REPORT_METADATA: dict[str, ReportMetadata] = {
+    _norm(name): ReportMetadata(
+        description=description,
+        reference=_REFERENCE_OVERRIDES.get(name, _derive_reference(description)),
+    )
+    for name, description in _DESCRIPTIONS.items()
+}
+
+
+def get_report_metadata(report_name: str) -&gt; ReportMetadata | None:
+    return REPORT_METADATA.get(_norm(report_name))
+</code></pre></details>
+<details><summary>Imported helper implementation snapshot: src/modelica_reviewer/report_reference_code.py</summary><p>Report-generation text snapshot SHA-256: cbee63039cef5dbb3027c79ddf815601e2e096153cdb2dd155dc88ad6e458e4a</p><pre><code>"""Helpers for embedding the Python reference-calculation code in HTML reports."""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import html as html_lib
+import importlib.util
+import sys
+from pathlib import Path
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_COMPONENT_TESTS_DIR = _REPO_ROOT / "tools" / "component_tests"
+
+
+def _component_name_from_report_name(report_name: str) -&gt; str:
+    stem = Path(report_name).stem
+    if stem.lower().endswith("_test"):
+        return stem[:-5]
+    return stem
+
+
+def find_test_script_for_report(report_name: str, caller_file: str | None = None) -&gt; Path | None:
+    if caller_file:
+        caller_path = Path(caller_file)
+        if caller_path.is_file():
+            return caller_path
+
+    component_name = _component_name_from_report_name(report_name)
+    target_name = f"test_{component_name}.py".lower()
+
+    candidates = sorted(_COMPONENT_TESTS_DIR.glob("test_*.py"))
+    for path in candidates:
+        if path.name.lower() == target_name:
+            return path
+
+    return None
+
+
+def load_reference_code(report_name: str, caller_file: str | None = None) -&gt; tuple[str, str]:
+    path = find_test_script_for_report(report_name, caller_file=caller_file)
+    if path is None:
+        return "", ""
+
+    try:
+        return path.read_text(encoding="utf-8").strip(), str(path.relative_to(_REPO_ROOT))
+    except (OSError, ValueError):
+        try:
+            return path.read_text(encoding="utf-8").strip(), str(path)
+        except OSError:
+            return "", ""
+
+
+def build_reference_section_html(
+    *,
+    report_name: str,
+    reference_summary: str = "",
+    reference_code: str = "",
+    caller_file: str | None = None,
+    helper_modules: tuple[str, ...] = (),
+) -&gt; str:
+    parts: list[str] = []
+
+    summary = (reference_summary or "").strip()
+    if summary:
+        parts.append(f"&lt;p&gt;{html_lib.escape(summary, quote=False)}&lt;/p&gt;")
+
+    code = (reference_code or "").strip()
+    source_label = ""
+    if not code:
+        code, source_label = load_reference_code(report_name, caller_file=caller_file)
+
+    if code:
+        details_html = ["&lt;details&gt;", "&lt;summary&gt;Python reference calculation code&lt;/summary&gt;"]
+        if source_label:
+            details_html.append(f"&lt;p&gt;&lt;em&gt;Source: {html_lib.escape(source_label, quote=False)}&lt;/em&gt;&lt;/p&gt;")
+        else:
+            details_html.append("&lt;p&gt;Source: explicitly supplied reference snippet.&lt;/p&gt;")
+        digest = hashlib.sha256(code.encode("utf-8")).hexdigest()
+        details_html.append(f"&lt;p&gt;Report-generation text snapshot SHA-256: {digest}&lt;/p&gt;")
+        details_html.append(f"&lt;pre&gt;&lt;code&gt;{html_lib.escape(code, quote=False)}&lt;/code&gt;&lt;/pre&gt;")
+        details_html.append("&lt;/details&gt;")
+        parts.append("\n".join(details_html))
+
+        dependency_code = code
+        if caller_file:
+            caller_path = Path(caller_file)
+            if caller_path.is_file():
+                dependency_code = caller_path.read_text(encoding="utf-8")
+        seen: set[str] = set()
+        pending = _imported_modules(dependency_code) | set(helper_modules)
+        snapshots: list[str] = []
+        while pending:
+            module_name = sorted(pending)[0]
+            pending.remove(module_name)
+            if module_name in seen:
+                continue
+            seen.add(module_name)
+            module = sys.modules.get(module_name)
+            module_file = getattr(module, "__file__", None)
+            if not module_file:
+                continue
+            path = Path(module_file).resolve()
+            try:
+                label = path.relative_to(_REPO_ROOT).as_posix()
+                if path.suffix != ".py":
+                    continue
+                helper_code = path.read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                continue
+            pending.update(_imported_modules(helper_code, getattr(module, "__package__", "")) - seen)
+            digest = hashlib.sha256(helper_code.encode("utf-8")).hexdigest()
+            snapshots.append(
+                "&lt;details&gt;&lt;summary&gt;Imported helper implementation snapshot: "
+                + html_lib.escape(label)
+                + "&lt;/summary&gt;"
+                + f"&lt;p&gt;Report-generation text snapshot SHA-256: {digest}&lt;/p&gt;"
+                + f"&lt;pre&gt;&lt;code&gt;{html_lib.escape(helper_code, quote=False)}&lt;/code&gt;&lt;/pre&gt;&lt;/details&gt;"
+            )
+        if snapshots:
+            parts.extend(snapshots)
+        parts.append(
+            "&lt;p&gt;Snapshots capture source files at report generation, not historical execution. "
+            "Only the listed loaded project helpers are included; external dependencies and "
+            "dynamic imports are not a complete environment snapshot.&lt;/p&gt;"
+        )
+
+    return "\n".join(parts).strip()
+
+
+def _imported_modules(code: str, package: str = "") -&gt; set[str]:
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return set()
+    modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            name = node.module or ""
+            if node.level:
+                if not package:
+                    continue
+                name = importlib.util.resolve_name("." * node.level + name, package)
+            if name:
+                modules.add(name)
+                modules.update(f"{name}.{alias.name}" for alias in node.names)
+    return modules
+
+
+__all__ = [
+    "build_reference_section_html",
+    "find_test_script_for_report",
+    "load_reference_code",
+]
+</code></pre></details>
+<details><summary>Imported helper implementation snapshot: src/modelica_reviewer/result_csv.py</summary><p>Report-generation text snapshot SHA-256: 46304bd3e15ce69059ba711b58a87fc956a770c50407ed1efdcddd6a75e13cdb</p><pre><code>"""Helpers to read OpenModelica CSV result files.
+
+This module is intentionally small and dependency-free so component-specific
+Python test scripts can parse key variables from ``simulate(..., outputFormat=\"csv\")``
+results.
+"""
+
+from __future__ import annotations
+
+import csv
+import math
+import os
+from dataclasses import dataclass
+from typing import Dict, List, Sequence
+
+
+def _detect_csv_delimiter(sample_line: str) -&gt; str:
+    """Detect the delimiter used by OpenModelica CSV result files."""
+
+    if not sample_line:
+        return ","
+    # Common OpenModelica separators are comma or semicolon.
+    if ";" in sample_line and "," not in sample_line:
+        return ";"
+    return ","
+
+
+@dataclass(frozen=True)
+class CsvFinalValues:
+    """Parsed final values from a result CSV."""
+
+    csv_path: str
+    values: Dict[str, float]
+    header: List[str]
+    final_time: float
+
+
+def _column_index(header: Sequence[str], name: str) -&gt; int:
+    exact = [index for index, column in enumerate(header) if column == name]
+    if len(exact) == 1:
+        return exact[0]
+    if len(exact) &gt; 1:
+        raise ValueError(f"Result CSV has duplicate exact columns for '{name}'.")
+
+    suffix = [
+        index for index, column in enumerate(header) if column.endswith("." + name)
+    ]
+    if len(suffix) == 1:
+        return suffix[0]
+    if len(suffix) &gt; 1:
+        candidates = [header[index] for index in suffix]
+        raise ValueError(
+            f"Ambiguous suffix match for '{name}' in result CSV: {candidates}"
+        )
+    raise ValueError(f"Could not find column for '{name}' in result CSV header.")
+
+
+def _finite_float(cell: str, name: str, csv_path: str) -&gt; float:
+    text = (cell or "").strip().strip('"')
+    try:
+        value = float(text)
+    except ValueError as exc:
+        raise ValueError(
+            f"Non-numeric value for '{name}' in {csv_path}: '{text}'"
+        ) from exc
+    if not math.isfinite(value):
+        raise ValueError(f"Non-finite value for '{name}' in {csv_path}: {value}")
+    return value
+
+
+def parse_final_values(
+    csv_path: str,
+    variable_names: Sequence[str],
+) -&gt; CsvFinalValues:
+    """Parse the final-row values for ``variable_names`` from an OpenModelica CSV.
+
+    ``variable_names`` are matched either by exact header name or by suffix match
+    (e.g. ``MyModel.Q`` in the CSV header will match requested name ``Q``).
+
+    Raises ``FileNotFoundError`` / ``ValueError`` on failures.
+    """
+
+    if not os.path.exists(csv_path):
+        raise FileNotFoundError(f"Result CSV not found: {csv_path}")
+
+    names = [n.strip() for n in variable_names]
+    if not names:
+        raise ValueError("No variable names provided.")
+
+    with open(csv_path, "r", encoding="utf-8", errors="ignore") as f:
+        first_line = f.readline()
+        if not first_line:
+            raise ValueError(f"Result CSV is empty: {csv_path}")
+
+        delimiter = _detect_csv_delimiter(first_line)
+        f.seek(0)
+
+        reader = csv.reader(f, delimiter=delimiter)
+        header = next(reader, None)
+        if not header:
+            raise ValueError(f"Result CSV missing header row: {csv_path}")
+
+        header_norm = [h.strip().strip('"') for h in header]
+
+        col_idx: Dict[str, int] = {}
+        for name in names:
+            try:
+                col_idx[name] = _column_index(header_norm, name)
+            except ValueError as exc:
+                raise ValueError(
+                    f"{exc} First columns: {header_norm[:50]}"
+                    f"{'...' if len(header_norm) &gt; 50 else ''}"
+                ) from exc
+
+        time_idx = _column_index(header_norm, "time")
+
+        last_row: List[str] | None = None
+        for row in reader:
+            if not row or not any(cell.strip() for cell in row):
+                continue
+            if len(row) != len(header_norm):
+                raise ValueError(
+                    f"Malformed or truncated terminal data in {csv_path}: "
+                    f"expected {len(header_norm)} columns, got {len(row)}"
+                )
+            last_row = row
+
+        if last_row is None:
+            raise ValueError(f"No data rows found in result CSV: {csv_path}")
+
+        out: Dict[str, float] = {}
+        for name, idx in col_idx.items():
+            out[name] = _finite_float(last_row[idx], name, csv_path)
+
+        return CsvFinalValues(
+            csv_path=csv_path,
+            values=out,
+            header=header_norm,
+            final_time=_finite_float(last_row[time_idx], "time", csv_path),
+        )
+
+
+__all__ = ["CsvFinalValues", "parse_final_values"]
+</code></pre></details>
+<details><summary>Imported helper implementation snapshot: src/modelica_reviewer/thermal_reference.py</summary><p>Report-generation text snapshot SHA-256: 83fe8c2489a83a50fadaa71e0b4bb94f4aff1bf01164b871259445b7f12ba79d</p><pre><code>from __future__ import annotations
+
+import csv
+import math
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+
+def charging_trajectory(
+    cp: Callable[[float], float], times: Sequence[float], *,
+    initial_temperature: float = 70.0, reservoir_temperature: float = 300.0,
+    mass: float = 1.0, resistance: float = 1.0, max_step: float = 0.05,
+) -&gt; list[float]:
+    if any(not math.isfinite(value) or value &lt;= 0 for value in (mass, resistance, max_step)):
+        raise ValueError("Mass, resistance and step must be finite and positive")
+    if any(not math.isfinite(value) or value &lt; 0
+           for value in (initial_temperature, reservoir_temperature)):
+        raise ValueError("Initial and reservoir temperatures must be finite and nonnegative")
+    if not times or any(not math.isfinite(t) or t &lt; 0 for t in times) or list(times) != sorted(times):
+        raise ValueError("Times must be nonempty, finite, nonnegative and ordered")
+
+    def rate(temperature: float) -&gt; float:
+        capacity = cp(temperature)
+        if not math.isfinite(capacity) or capacity &lt;= 0:
+            raise ValueError("Specific heat must be finite and positive")
+        return (reservoir_temperature - temperature) / (resistance * mass * capacity)
+
+    temperature = initial_temperature
+    time = 0.0
+    result = []
+    for target in times:
+        steps = max(1, math.ceil((target - time) / max_step))
+        h = (target - time) / steps
+        for _ in range(steps):
+            k1 = rate(temperature)
+            k2 = rate(temperature + h * k1 / 2)
+            k3 = rate(temperature + h * k2 / 2)
+            k4 = rate(temperature + h * k3)
+            temperature += h * (k1 + 2 * k2 + 2 * k3 + k4) / 6
+        time = target
+        result.append(temperature)
+    return result
+
+
+def read_series(path: str | Path, names: Sequence[str]) -&gt; list[dict[str, float]]:
+    with open(path, encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames is None or any(name not in reader.fieldnames for name in names):
+            raise ValueError("Missing trajectory columns")
+        rows = [{name: float(row[name]) for name in names} for row in reader]
+    if not rows or any(not math.isfinite(value) for row in rows for value in row.values()):
+        raise ValueError("Empty or nonfinite trajectory")
+    if any(b["time"] &lt; a["time"] for a, b in zip(rows, rows[1:])):
+        raise ValueError("Unordered trajectory")
+    return rows
+
+
+def sample_at(rows: Sequence[dict[str, float]], time: float, name: str) -&gt; float:
+    for row in reversed(rows):
+        if abs(row["time"] - time) &lt;= 1e-7:
+            return row[name]
+    raise ValueError(f"Missing sample at {time}")
+
+
+def coolcat_flux(
+    n: int,
+    temperature_a: float,
+    temperature_b: float,
+    *,
+    use_exact_calibration: bool = True,
+) -&gt; float:
+    dT2_ref = 300.0**2 - 77.0**2
+    dT4_ref = 300.0**4 - 77.0**4
+    if use_exact_calibration:
+        a_cal = (77.0**2 - 4.2**2) / dT2_ref
+        b_cal = (77.0**4 - 4.2**4) / dT4_ref
+        conduction = 10.0 * (0.020 - b_cal) / (a_cal - b_cal)
+        radiation = (1.00 - 0.55 - conduction * (1.0 / 10.0 - 1.0 / 40.0)) / (1.0 / 11.0 - 1.0 / 41.0)
+        bypass = 1.00 - conduction / 10.0 - radiation / 11.0
+    else:
+        bypass, conduction, radiation = 0.391, 2.372, 4.091
+    squared_temperature_term = (temperature_a**2 - temperature_b**2) / dT2_ref
+    fourth_power_term = (temperature_a**4 - temperature_b**4) / dT4_ref
+    return conduction / n * squared_temperature_term + (bypass + radiation / (n + 1)) * fourth_power_term
+
+
+def clamp_reference(temperature: float, setpoint: float) -&gt; tuple[float, float]:
+    resistance = 1e6 if temperature &gt;= setpoint else 1e-6
+    return resistance, (temperature - setpoint) / resistance
+
+
+def pt90_settled(rows: Sequence[dict[str, float]], *, start: float = 18000.0) -&gt; bool:
+    window = [row for row in rows if row["time"] &gt;= start]
+    return bool(
+        window and window[0]["time"] &lt;= start + 40 and window[-1]["time"] &gt;= 20000
+        and abs(rows[0]["T_load"] - 293.15) &lt;= 1e-6
+        and rows[0]["T_load"] - window[-1]["T_load"] &gt; 200
+        and all(abs(row["T_load"] - 80.9) &lt;= 0.01
+                and abs(row["T_coldHead"] - 80) &lt;= 0.01
+                and abs(row["Q_cooler"] - 90) &lt;= 0.02
+                and abs(row["abs_dTdt_load_K_per_min"]) &lt;= 0.001 for row in window)
+        and max(row["T_load"] for row in window) - min(row["T_load"] for row in window) &lt;= 0.01
+    )
+</code></pre></details>
+<p>Snapshots capture source files at report generation, not historical execution. Only the listed loaded project helpers are included; external dependencies and dynamic imports are not a complete environment snapshot.</p>
+
+
+  
+
+  <h2>Input Test Parameters</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>mass (kg)</td><td style='text-align:right'>1</td></tr>
+<tr><td>initial temperature (K)</td><td style='text-align:right'>70</td></tr>
+<tr><td>reservoir temperature (K)</td><td style='text-align:right'>125</td></tr>
+<tr><td>thermal resistance (K/W)</td><td style='text-align:right'>1</td></tr>
+<tr><td>stop time (s)</td><td style='text-align:right'>300</td></tr>
+<tr><td>RK4 maximum step (s)</td><td style='text-align:right'>0.02</td></tr>
+<tr><td>Cp integration steps</td><td style='text-align:right'>30000</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Results Comparison (Python reference vs OpenModelica)</h2>
+  
+  <p><strong>Comparison tolerances:</strong> temperature abs tolerance (K) = 0.01, Cp abs tolerance (J/kg/K) = 1e-06, energy abs tolerance (J) = 0.01</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Quantity</th>
+        <th>Reference</th>
+        <th>OpenModelica</th>
+        <th>Abs error</th>
+        <th>Rel error</th>
+        <th>Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>T(0 s) RK4 reference (K)</td><td style='text-align:right'>70</td><td style='text-align:right'>70</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>T(100 s) RK4 reference (K)</td><td style='text-align:right'>91.8678658322</td><td style='text-align:right'>91.867875278</td><td style='text-align:right'>9.44577517714e-06</td><td style='text-align:right'>1.02819131808e-07</td><td style='text-align:center'>OK</td></tr>
+<tr><td>T(200 s) RK4 reference (K)</td><td style='text-align:right'>104.765187519</td><td style='text-align:right'>104.765206323</td><td style='text-align:right'>1.88039097111e-05</td><td style='text-align:right'>1.79486208934e-07</td><td style='text-align:center'>OK</td></tr>
+<tr><td>T(300 s) RK4 reference (K)</td><td style='text-align:right'>112.590652568</td><td style='text-align:right'>112.590669758</td><td style='text-align:right'>1.7189768073e-05</td><td style='text-align:right'>1.5267488958e-07</td><td style='text-align:center'>OK</td></tr>
+<tr><td>NIST Cp at 4 K (J/kg/K)</td><td style='text-align:right'>0.946346637904</td><td style='text-align:right'>0.946346637904</td><td style='text-align:right'>1.43218770177e-14</td><td style='text-align:right'>1.51338594591e-14</td><td style='text-align:center'>OK</td></tr>
+<tr><td>NIST Cp at 20 K (J/kg/K)</td><td style='text-align:right'>61.0815977493</td><td style='text-align:right'>61.0815977493</td><td style='text-align:right'>5.7482907323e-12</td><td style='text-align:right'>9.41083885181e-14</td><td style='text-align:center'>OK</td></tr>
+<tr><td>NIST Cp at 50 K (J/kg/K)</td><td style='text-align:right'>163.282474716</td><td style='text-align:right'>163.282474716</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>NIST Cp at 100 K (J/kg/K)</td><td style='text-align:right'>203.074194842</td><td style='text-align:right'>203.074194842</td><td style='text-align:right'>-3.99325017497e-11</td><td style='text-align:right'>-1.96639960979e-13</td><td style='text-align:center'>OK</td></tr>
+<tr><td>NIST Cp at 200 K (J/kg/K)</td><td style='text-align:right'>225.012028838</td><td style='text-align:right'>225.012028837</td><td style='text-align:right'>-3.22074811265e-10</td><td style='text-align:right'>-1.43136708259e-12</td><td style='text-align:center'>OK</td></tr>
+<tr><td>NIST Cp at 295 K (J/kg/K)</td><td style='text-align:right'>228.165283681</td><td style='text-align:right'>228.165283681</td><td style='text-align:right'>-2.59916532741e-10</td><td style='text-align:right'>-1.139158984e-12</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Cp(T_final) (J/kg/K)</td><td style='text-align:right'>205.027023914</td><td style='text-align:right'>205.027023914</td><td style='text-align:right'>4.40252279077e-11</td><td style='text-align:right'>2.1472890289e-13</td><td style='text-align:center'>OK</td></tr>
+<tr><td>State-based energy change (J)</td><td style='text-align:right'>8519.39129568</td><td style='text-align:right'>8519.38474641</td><td style='text-align:right'>-0.00654926871721</td><td style='text-align:right'>-7.68748434003e-07</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Integrated port heat (J)</td><td style='text-align:right'>8519.39129568</td><td style='text-align:right'>8519.38474641</td><td style='text-align:right'>-0.00654926871721</td><td style='text-align:right'>-7.68748434003e-07</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Energy balance error (J)</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+<tr><td>Externally initialized temperature (K)</td><td style='text-align:right'>90</td><td style='text-align:right'>90</td><td style='text-align:right'>0</td><td style='text-align:right'>0</td><td style='text-align:center'>OK</td></tr>
+    </tbody>
+  </table>
+
+  <h2>OpenModelica Output (tail)</h2>
+  <pre>true
+true
+record SimulationResult
+    resultFile = "C:/Users/RESHET~1/AppData/Local/Temp/modelica-reviewer-Indium_Heat_Capacitor_Test-g09e6nky/Indium_Heat_Capacitor_Test_res.csv",
+    simulationOptions = "startTime = 0.0, stopTime = 300.0, numberOfIntervals = 300, tolerance = 1e-7, method = 'dassl', fileNamePrefix = 'Indium_Heat_Capacitor_Test', options = '', outputFormat = 'csv', variableFilter = '.*', cflags = '', simflags = ''",
+    messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+    timeFrontend = 0.0785017,
+    timeBackend = 0.0957318,
+    timeSimCode = 0.0161133,
+    timeTemplates = 0.093192,
+    timeCompile = 6.8708398,
+    timeSimulation = 11.7631188,
+    timeTotal = 18.9180398
+end SimulationResult;
+"Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts.
+"</pre>
+
+</body>
+</html>

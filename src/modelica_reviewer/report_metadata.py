@@ -166,6 +166,10 @@ _DESCRIPTIONS: dict[str, str] = {
         "Steady-state one-dimensional conduction through an Invar 36 bar between fixed hot and cold temperatures. "
         "The report checks the temperature-dependent Invar conductivity correlation, resulting conductance, and net heat flow against the corresponding analytic conduction law for the same geometry."
     ),
+    "Indium_Conductor_Test.html": (
+        "Steady-state one-dimensional conduction through solid polycrystalline indium between fixed-temperature boundaries, covering cryogenic, peak-conductivity, mid-range, and near-melting conditions. "
+        "The report checks mean temperature, conductance, and heat flow against an independently interpolated Ho-Powell-Liley conductivity table, including reversed heat-flow direction and isothermal interpolation probes."
+    ),
     "LEYBOLD_140T_Test.html": (
         "A fixed-temperature thermal bath is connected to the Leybold 140T cold-head port and the cryocooler is enabled after initialization. "
         "This probes the fitted Leybold performance map at a single prescribed operating temperature, so the physical quantity under test is the cooling power absorbed at the cold head. "
@@ -294,6 +298,7 @@ _REFERENCE_OVERRIDES: dict[str, str] = {
     "G10_supports_Test.html": "The reference is computed analytically from the same conduction law and geometry used to interpret the G10 support as a parasitic heat-leak path.",
     "Heat_Conductor_Nodal_Test.html": "The reference is the closed-form constant-k conduction result Q = (kA/L)·(T_hot − T_cold), which the nodal chain should reproduce at steady state.",
     "Invar36_Conductor_Test.html": "The reference is computed analytically from Fourier's law using the Invar 36 conductivity correlation evaluated at the mean temperature.",
+    "Indium_Conductor_Test.html": "The Python reference independently applies piecewise-linear interpolation to the published Ho-Powell-Liley indium conductivity table, checks the mean-temperature element through G = kA/L and Q = G·ΔT, and reports the difference from the exact integral of the same interpolant as a non-gating approximation note.",
     "LEYBOLD_140T_Test.html": "The reference is a direct Python evaluation of the Leybold 140T fitted cooling-power curve at the prescribed cold-head temperature.",
     "Min_T_Clamp_Input_Test.html": "The reference is computed from the active clamp resistance and the imposed temperature difference between the port and setpoint when the clamp turns on.",
     "Min_T_Clamp_Param_Test.html": "The reference is computed from the active clamp resistance and the imposed temperature difference between the port and the internal fixed-temperature setpoint.",
