@@ -1,6 +1,6 @@
 # CryogenicHeatExchange
 
-CryogenicHeatExchange is an open-source Modelica library for cryogenic and thermal heat-transfer modeling. It combines reusable physical components with an OpenModelica-based Python verification harness.
+CryogenicHeatExchange is an open-source Modelica library for cryogenic thermal heat-transfer modeling. It combines reusable physical components with an OpenModelica-based Python verification harness.
 
 ## Library contents
 
