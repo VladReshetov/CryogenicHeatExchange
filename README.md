@@ -89,6 +89,6 @@ This library was developed by **Vladimir Reshetov** at **NRC Herzberg Astronomy 
 
 If you use this library for calculations, simulations, or data generation that result in a publication (such as a scientific paper, conference proceeding, or thesis), we kindly request that you cite this repository to support open science:
 
-> **Reshetov, V. (2026).** *Cryogenic Heat Exchange (Version 1.0.0)*. NRC Herzberg Astronomy and Astrophysics. Available at: https://github.com
+> **Reshetov, V. (2026).** *Cryogenic Heat Exchange (Version 1.0.0)*. NRC Herzberg Astronomy and Astrophysics. Available at: https://github.com/VladReshetov/CryogenicHeatExchange
 
 Alternatively, you can export the citation in BibTeX format using the `CITATION.cff` file included in this repository.
