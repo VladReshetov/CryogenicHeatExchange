@@ -44,6 +44,8 @@ TEST_CRYOSTAT_Test
 Coolcat_2_NW_MLI_Network_Test
 Coolcat_2_NW_MLI_Empirical_Test
 ApiezonN_Heat_Conductor_Test
+CaF2_Heat_Capacitor_Test
+CaF2_Conductor_Test
 Al_Heat_Capacitor_6061_Test
 Al_Heat_Capacitor_1100_Test
 Al_Foil_MLI_Test

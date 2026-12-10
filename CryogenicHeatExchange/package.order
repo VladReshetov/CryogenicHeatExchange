@@ -8,6 +8,8 @@ Al_Foil_MLI
 Al_Heat_Capacitor_1100
 Al_Heat_Capacitor_6061
 ApiezonN_Heat_Conductor
+CaF2_Heat_Capacitor
+CaF2_Conductor
 Coolcat_2_NW_MLI_Empirical
 Coolcat_2_NW_MLI_Network
 Cryomech_AL230
