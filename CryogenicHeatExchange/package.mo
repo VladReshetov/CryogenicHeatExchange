@@ -24,13 +24,15 @@ package CryogenicHeatExchange
 
   // Annotation specifying the Modelica language version this package is compatible with.
   annotation(
+    version = "1.1.0",
+    versionDate = "2026-12-10",
     uses(Modelica(version = "4.0.0")),
     Documentation(info = "<html>
 <h2>Licensing</h2>
 <p>See <code>LICENSE</code> in the project root for the full licensing terms.</p>
 <h2>How to Cite</h2>
 <p>If you use this library for calculations, simulations, or data generation that result in a publication (such as a scientific paper, conference proceeding, or thesis), we kindly request that you cite this repository to support open science:</p>
-<blockquote><b>Reshetov, V. (2026).</b> <i>Cryogenic Heat Exchange (Version 1.0.0)</i>. NRC Herzberg Astronomy and Astrophysics. Available at: <a href=\"https://github.com\">https://github.com</a></blockquote>
+<blockquote><b>Reshetov, V. (2026).</b> <i>Cryogenic Heat Exchange (Version 1.1.0)</i>. NRC Herzberg Astronomy and Astrophysics. Available at: <a href=\"https://github.com\">https://github.com</a></blockquote>
 <p>Alternatively, you can export the citation in BibTeX format using the <code>CITATION.cff</code> file included in this repository.</p>
 </html>"));
 
