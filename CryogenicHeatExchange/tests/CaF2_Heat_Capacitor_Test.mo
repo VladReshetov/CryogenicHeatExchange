@@ -21,13 +21,13 @@ model CaF2_Heat_Capacitor_Test "Specific-heat, energy-balance, and initializatio
   CryogenicHeatExchange.CaF2_Heat_Capacitor externalInit(initial_temperature = 70, initializeTemperature = false);
   Modelica.Thermal.HeatTransfer.Sources.FixedTemperature externalBath(T = 90);
   output SI.Temperature T_external = externalInit.T "Temperature supplied by the connected boundary";
-  parameter SI.Temperature T_samples[63] = {30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 85.32, 90, 95, 100, 104.51, 105, 110, 115, 120, 125, 130, 135, 140, 145, 150, 155, 160, 165, 170, 175, 180, 185, 186, 190, 195, 200, 205, 210, 215, 216.4, 220, 225, 230, 235, 240, 245, 250, 255, 260, 265, 270, 275, 276, 280, 285, 290, 295, 296.5, 300, 325, 350} "Every tabulated temperature for Cp parity checks";
-  CryogenicHeatExchange.CaF2_Heat_Capacitor cp_samples[63](each initializeTemperature = false);
-  Modelica.Thermal.HeatTransfer.Sources.FixedTemperature cp_baths[63](T = T_samples);
-  output SI.SpecificHeatCapacity Cp_samples_sim[63] "Specific heat values at every table temperature";
+  parameter SI.Temperature T_samples[66] = {30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 85.32, 90, 95, 100, 104.51, 105, 110, 115, 120, 125, 130, 135, 140, 145, 150, 155, 160, 165, 170, 175, 180, 185, 186, 190, 195, 200, 205, 210, 215, 216.4, 220, 225, 230, 235, 240, 245, 250, 255, 260, 265, 270, 275, 276, 280, 285, 290, 295, 296.5, 300, 310, 320, 330, 340, 350} "Every tabulated temperature for Cp parity checks";
+  CryogenicHeatExchange.CaF2_Heat_Capacitor cp_samples[66](each initializeTemperature = false);
+  Modelica.Thermal.HeatTransfer.Sources.FixedTemperature cp_baths[66](T = T_samples);
+  output SI.SpecificHeatCapacity Cp_samples_sim[66] "Specific heat values at every table temperature";
 equation
   connect(externalInit.port, externalBath.port);
-  for index in 1:63 loop
+  for index in 1:66 loop
     connect(cp_samples[index].port, cp_baths[index].port);
     Cp_samples_sim[index] = cp_samples[index].Cp;
   end for;
@@ -40,6 +40,6 @@ equation
   energy_balance_error = delta_E_state - Q_integrated;
   assert(abs(energy_balance_error) < 1e-4, "CaF2_Heat_Capacitor_Test: energy conservation violation detected.");
   annotation(
-    experiment(StartTime = 0, StopTime = 300, Interval = 1, Tolerance = 1e-7),
+    experiment(StartTime = 0, StopTime = 300, Interval = 1, Tolerance = 1e-9),
     Documentation(info = "<html><p>Verification model for <code>CaF2_Heat_Capacitor</code>. A 1 kg calcium fluoride thermal mass starts at 70 K and is heated through a 1 K/W resistor from a 125 K reservoir. Fixed-temperature probes check every tabulated value from 30 K through the 350 K operating limit; a boundary-driven instance checks initialization with <code>initializeTemperature=false</code>.</p><p>The model integrates <code>mass * Cp(T) * der(T)</code> and the heat-port flow and asserts energy conservation.</p></html>"));
 end CaF2_Heat_Capacitor_Test;

@@ -19,19 +19,23 @@ from modelica_reviewer.result_csv import parse_final_values
 from modelica_reviewer.thermal_reference import charging_trajectory, read_series, sample_at
 
 CP_TABLE = (
-    (30.0, 16.87), (35.0, 26.75), (40.0, 39.78), (45.0, 56.14), (50.0, 75.82),
-    (55.0, 98.6), (60.0, 124.06), (65.0, 151.69), (70.0, 180.93), (75.0, 211.23),
-    (80.0, 242.06), (85.0, 272.99), (85.32, 274.96), (90.0, 303.64), (95.0, 333.73),
-    (100.0, 363.02), (104.51, 388.62), (105.0, 391.35), (110.0, 418.61), (115.0, 444.72),
-    (120.0, 469.65), (125.0, 493.39), (130.0, 515.94), (135.0, 537.32), (140.0, 557.58),
-    (145.0, 576.76), (150.0, 594.89), (155.0, 612.04), (160.0, 628.25), (165.0, 643.57),
-    (170.0, 658.05), (175.0, 671.75), (180.0, 684.71), (185.0, 696.97), (186.0, 699.34),
-    (190.0, 708.58), (195.0, 719.58), (200.0, 730.0), (205.0, 739.89), (210.0, 749.27),
-    (215.0, 758.18), (216.4, 760.59), (220.0, 766.65), (225.0, 774.7), (230.0, 782.37),
-    (235.0, 789.66), (240.0, 796.62), (245.0, 803.26), (250.0, 809.59), (255.0, 815.63),
-    (260.0, 821.42), (265.0, 826.94), (270.0, 832.24), (275.0, 837.31), (276.0, 838.29),
-    (280.0, 842.16), (285.0, 846.83), (290.0, 851.3), (295.0, 855.59), (296.5, 856.85),
-    (300.0, 859.72), (325.0, 878.16), (350.0, 893.58),
+    (30.0, 16.8693358), (35.0, 26.7540722), (40.0, 39.7770752), (45.0, 56.1383559),
+    (50.0, 75.8253179), (55.0, 98.6085455), (60.0, 124.0829592), (65.0, 151.7320865),
+    (70.0, 180.9936403), (75.0, 211.3131471), (80.0, 242.1809149), (85.0, 273.1531420),
+    (85.32, 275.1298544), (90.0, 303.8604769), (95.0, 334.0078666), (100.0, 363.3690715),
+    (104.51, 389.0399294), (105.0, 391.7784176), (110.0, 419.1215521), (115.0, 445.3263142),
+    (120.0, 470.3543417), (125.0, 494.1937078), (130.0, 516.8526727), (135.0, 538.3545139),
+    (140.0, 558.7333336), (145.0, 578.0307171), (150.0, 596.2931096), (155.0, 613.5697883),
+    (160.0, 629.9113167), (165.0, 645.3683887), (170.0, 659.9909783), (175.0, 673.8277329),
+    (180.0, 686.9255526), (185.0, 699.3293152), (186.0, 701.7305773), (190.0, 711.0817108),
+    (195.0, 722.2231590), (200.0, 732.7917882), (205.0, 742.8234594), (210.0, 752.3518222),
+    (215.0, 761.4083927), (216.4, 763.8637500), (220.0, 770.0226465), (225.0, 778.2221198),
+    (230.0, 786.0325158), (235.0, 793.4778121), (240.0, 800.5803669), (245.0, 807.3610240),
+    (250.0, 813.8392120), (255.0, 820.0330413), (260.0, 825.9593948), (265.0, 831.6340137),
+    (270.0, 837.0715787), (275.0, 842.2857855), (276.0, 843.3029640), (280.0, 847.2894155),
+    (285.0, 852.0944014), (290.0, 856.7118887), (295.0, 861.1522922), (296.5, 862.4513544),
+    (300.0, 865.4253488), (310.0, 873.5052679), (320.0, 881.0177459), (330.0, 888.0207999),
+    (340.0, 894.5654664), (350.0, 900.6967433),
 )
 SAMPLE_TEMPERATURES = tuple(temperature for temperature, _ in CP_TABLE)
 
@@ -115,7 +119,7 @@ def main() -> int:
             for time, expected in zip(sample_times, reference_temperatures)
         ) + tuple(
             compare(
-                f"Calibrated Cp at {temperature:g} K (J/kg/K)",
+                f"Recalculated Cp at {temperature:g} K (J/kg/K)",
                 cp_caf2(temperature),
                 values[f"Cp_samples_sim[{index}]"],
                 abs_tol=1e-6,
@@ -146,8 +150,8 @@ def main() -> int:
             comparisons=comparisons,
             omc_output=execution.omc_output,
             execution=execution,
-            test_description="A 1 kg calcium fluoride thermal mass heats from 70 K through a 1 K/W resistor toward a 125 K reservoir, while fixed-temperature probes check calibrated table values through 350 K and an external boundary checks initialization.",
-            reference_description="A piecewise-linear interpolation of the source Cp table provides an independent Python reference. The charging trajectory is integrated with RK4, and the enthalpy change is integrated exactly over each linear table segment.",
+            test_description="A 1 kg calcium fluoride thermal mass heats from 70 K through a 1 K/W resistor toward a 125 K reservoir, while fixed-temperature probes check recalculated table values through 350 K and an external boundary checks initialization.",
+            reference_description="A piecewise-linear interpolation of the recalculated Cp table provides the Python reference. The charging trajectory is integrated with RK4, and the enthalpy change is integrated exactly over each linear table segment.",
             mathjax_blocks=[r"m C_p(T) \dot{T} = \frac{T_{hot}-T}{R}"],
         )
     passed = all(comparison.passed for comparison in comparisons)

@@ -32,7 +32,8 @@ equation
   G = k_ZnSe*A/length;
   Q_flow = G*deltaT;
   annotation(
-    Icon(coordinateSystem(initialScale = 0.1), graphics = {Rectangle(lineColor = {11, 76, 124}, fillColor = {230, 242, 250}, fillPattern = FillPattern.Solid, lineThickness = 3, extent = {{-100, 100}, {100, -100}}, radius = 20), Line(points = {{-100, 0}, {100, 0}}, color = {11, 76, 124}, thickness = 5), Text(extent = {{-90, 85}, {90, 35}}, textString = "%name", textColor = {11, 76, 124}), Text(extent = {{-90, -35}, {90, -75}}, textString = "A=%A\nL=%length", textColor = {11, 76, 124})}),
+    Icon(coordinateSystem(initialScale = 0.1), graphics = {Text(origin = {-1, 42}, textColor = {11, 76, 124}, extent = {{-96, 55}, {98, 32}}, textString = "%name"), Text(origin = {-3, -59}, textColor = {11, 76, 124}, extent = {{-76, 8}, {78, -25}}, textString = "A=%A
+L=%length"), Line(origin = {-73.1, -18.1}, points = {{13.0996, 42.0996}, {125.1, 42.0996}}, color = {255, 170, 0}, thickness = 6, arrow = {Arrow.None, Arrow.Filled}, arrowSize = 6), Rectangle(lineColor = {11, 76, 124}, lineThickness = 3, extent = {{-100, 100}, {100, -100}}, radius = 20), Line(origin = {-73.1, -42.1}, points = {{13.0996, 42.0996}, {125.1, 42.0996}}, color = {255, 170, 0}, thickness = 6, arrow = {Arrow.None, Arrow.Filled}, arrowSize = 6), Line(origin = {-73.1, -66.1}, points = {{13.0996, 42.0996}, {125.1, 42.0996}}, color = {255, 170, 0}, thickness = 6, arrow = {Arrow.None, Arrow.Filled}, arrowSize = 6)}),
     Documentation(info = "<html><head></head><body><p>
         One-dimensional ZnSe heat conductor using the quartic temperature polynomial reported by
         Koenig. Conductivity is evaluated at the mean boundary temperature and heat flow follows

@@ -29,7 +29,7 @@ equation
   connect(port_a, conductor.port_a);
   connect(port_b, conductor.port_b);
   annotation(
-    Icon(coordinateSystem(initialScale = 0.1), graphics = {Rectangle(lineColor = {52, 152, 219}, fillColor = {220, 220, 220}, lineThickness = 3, borderPattern = BorderPattern.Raised, extent = {{-100, 100}, {100, -100}}, radius = 20), Text(origin = {0, 45}, textColor = {0, 102, 0}, extent = {{-95, 15}, {95, -15}}, textString = "%name", textStyle = {TextStyle.Bold}), Text(origin = {0, -35}, extent = {{-95, 15}, {95, -15}}, textString = "L=%length"), Text(origin = {0, -60}, extent = {{-95, 15}, {95, -15}}, textString = "A=%width x %thickness"), Text(origin = {0, -82}, extent = {{-95, 12}, {95, -12}}, textString = "n=%n")}),
+    Icon(coordinateSystem(initialScale = 0.1), graphics = {Rectangle(lineColor = {52, 152, 219}, fillColor = {200, 200, 200}, fillPattern = FillPattern.Solid, lineThickness = 3, borderPattern = BorderPattern.Raised, extent = {{-100, 100}, {100, -100}}, radius = 20), Text(origin = {0, 45}, textColor = {0, 102, 0}, extent = {{-95, 15}, {95, -15}}, textString = "%name", textStyle = {TextStyle.Bold}), Text(origin = {0, -35}, extent = {{-95, 15}, {95, -15}}, textString = "L=%length"), Text(origin = {0, -60}, extent = {{-95, 15}, {95, -15}}, textString = "A=%width x %thickness"), Text(origin = {0, -82}, extent = {{-95, 12}, {95, -12}}, textString = "n=%n")}),
      Documentation(info = "<html>
         <p>This model represents transient one-dimensional heat conduction through a G-10CR support, exposing width and thickness as the geometry inputs for the underlying warp-direction nodal conductor. Its distributed thermal-storage nodes resolve temperature variation and thermal lag along the support.</p>
         <h4>Model</h4>
